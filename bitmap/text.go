@@ -10,6 +10,7 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/chinmay-sawant/blinkless/layout"
+	"github.com/chinmay-sawant/skialess/masking"
 )
 
 func paintText(dst *image.NRGBA, op *layout.DisplayOp, cache *faceCache) error {
@@ -27,7 +28,7 @@ func paintText(dst *image.NRGBA, op *layout.DisplayOp, cache *faceCache) error {
 		return fmt.Errorf("bitmap: cannot decode text font")
 	}
 
-	content := layout.DisplayTransformText(op.Text, op.TextTransformValue())
+	content := layout.DisplayTransformText(shapedOrPlainText(op), op.TextTransformValue())
 	x, y := origin(op)
 
 	if paintGradientText(dst, op, face, content, x, y) {
@@ -56,10 +57,47 @@ func paintTextFill(dst *image.NRGBA, op *layout.DisplayOp, face font.Face, conte
 	}
 	gap := op.TextAutospaceGap() * pxPerPt
 	runW := op.W * pxPerPt
-	drawString(&draw, content, op.LetterSpacing*pxPerPt, gap, runW)
+	drawString(&draw, content, letterSpacingPx(op), gap, runW)
 
 	if layout.DisplayFakeBold(op) {
 		draw.Dot = fixed.Point26_6{X: fixed.Int26_6(math.Round(x*pxPerPt*fixedPointScale)) + fixed.I(1), Y: fixed.Int26_6(math.Round(y * pxPerPt * fixedPointScale))}
-		drawString(&draw, content, op.LetterSpacing*pxPerPt, gap, runW)
+		drawString(&draw, content, letterSpacingPx(op), gap, runW)
 	}
+}
+
+// shapedOrPlainText returns the run after OpenType substitution when the
+// engine offers it (the op carries explicit font features or a language
+// override), and the plain op text otherwise. The assertion keeps this painter
+// building against engine versions that predate ShapedText.
+func shapedOrPlainText(op *layout.DisplayOp) string {
+	if shaper, ok := any(op).(interface{ ShapedText() string }); ok {
+		return shaper.ShapedText()
+	}
+
+	return op.Text
+}
+
+// noKernSpacing is a letter spacing too small to move any glyph. It is only
+// there so drawSegment draws one glyph per call, which drops the face's pair
+// kerning: font.Drawer kerns the glyphs inside one DrawString call only.
+const noKernSpacing = 1e-9
+
+// letterSpacingPx is the letter spacing of op in pixels. A run whose font
+// features turn kerning off (font-kerning: none, "kern" 0) gets noKernSpacing
+// so it is drawn without pair kerning.
+func letterSpacingPx(op *layout.DisplayOp) float64 {
+	spacing := op.LetterSpacing * pxPerPt
+	if spacing != 0 {
+		return spacing
+	}
+
+	if features := op.FontFeatures(); features != "" {
+		for _, feature := range masking.ParseFontFeatures(features) {
+			if feature.Tag == "kern" && feature.Value == 0 {
+				return noKernSpacing
+			}
+		}
+	}
+
+	return 0
 }

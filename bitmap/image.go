@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"strings"
 
 	"github.com/chinmay-sawant/blinkless/layout"
 	"github.com/chinmay-sawant/skialess/masking"
@@ -70,14 +71,14 @@ func paintImage(dst *image.NRGBA, op *layout.DisplayOp) error {
 			draw.Draw(dst, dr, src, b.Min, draw.Over)
 			return nil
 		}
-		xdraw.BiLinear.Scale(dst, dr, src, b, draw.Over, opts)
+		imageScaler(op).Scale(dst, dr, src, b, draw.Over, opts)
 		return nil
 	}
 
 	sx, sy := op.W*pxPerPt/float64(b.Dx()), op.H*pxPerPt/float64(b.Dy())
 	x, y := transform(op, op.X, op.Y)
 	matrix := f64.Aff3{m.A * sx, m.C * sy, x * pxPerPt, m.B * sx, m.D * sy, y * pxPerPt}
-	xdraw.BiLinear.Transform(dst, matrix, src, b, draw.Over, opts)
+	imageTransformer(op).Transform(dst, matrix, src, b, draw.Over, opts)
 	return nil
 }
 
@@ -106,4 +107,30 @@ func paintBlendedImage(dst *image.NRGBA, dr image.Rectangle, src image.Image, sr
 			dst.SetNRGBA(x, y, blendPixel(dst.NRGBAAt(x, y), s, mode))
 		}
 	}
+}
+
+// nearestImage reports an op whose image-rendering asks for hard pixels.
+func nearestImage(op *layout.DisplayOp) bool {
+	switch strings.ToLower(strings.TrimSpace(op.ImageRendering())) {
+	case "pixelated", "crisp-edges", "optimizespeed":
+		return true
+	}
+
+	return false
+}
+
+func imageScaler(op *layout.DisplayOp) xdraw.Scaler {
+	if nearestImage(op) {
+		return xdraw.NearestNeighbor
+	}
+
+	return xdraw.BiLinear
+}
+
+func imageTransformer(op *layout.DisplayOp) xdraw.Transformer {
+	if nearestImage(op) {
+		return xdraw.NearestNeighbor
+	}
+
+	return xdraw.BiLinear
 }
