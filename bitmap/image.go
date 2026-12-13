@@ -62,6 +62,10 @@ func paintImage(dst *image.NRGBA, op *layout.DisplayOp) error {
 		if dr.Intersect(dst.Bounds()).Empty() {
 			return nil
 		}
+		if mode := op.BlendModeName(); !masking.BlendNormal(mode) {
+			paintBlendedImage(dst, dr, src, b, opts, mode)
+			return nil
+		}
 		if dr.Dx() == b.Dx() && dr.Dy() == b.Dy() && opts == nil {
 			draw.Draw(dst, dr, src, b.Min, draw.Over)
 			return nil
@@ -75,4 +79,31 @@ func paintImage(dst *image.NRGBA, op *layout.DisplayOp) error {
 	matrix := f64.Aff3{m.A * sx, m.C * sy, x * pxPerPt, m.B * sx, m.D * sy, y * pxPerPt}
 	xdraw.BiLinear.Transform(dst, matrix, src, b, draw.Over, opts)
 	return nil
+}
+
+// paintBlendedImage draws an axis-aligned image whose op carries a CSS blend
+// mode (background-blend-mode on a background layer). The image is scaled into
+// a scratch buffer covering only the visible part, then each covered pixel is
+// blended with what is already on the canvas.
+func paintBlendedImage(dst *image.NRGBA, dr image.Rectangle, src image.Image, sr image.Rectangle,
+	opts *xdraw.Options, mode string,
+) {
+	clip := dr.Intersect(dst.Bounds())
+	if clip.Empty() {
+		return
+	}
+
+	scratch := image.NewNRGBA(clip)
+	xdraw.BiLinear.Scale(scratch, dr, src, sr, draw.Src, opts)
+
+	for y := clip.Min.Y; y < clip.Max.Y; y++ {
+		for x := clip.Min.X; x < clip.Max.X; x++ {
+			s := scratch.NRGBAAt(x, y)
+			if s.A == 0 {
+				continue
+			}
+
+			dst.SetNRGBA(x, y, blendPixel(dst.NRGBAAt(x, y), s, mode))
+		}
+	}
 }
