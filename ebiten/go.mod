@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	github.com/chinmay-sawant/blinkless v0.1.16-allocfix.3.0.20261211122227-12057074894d
-	github.com/chinmay-sawant/skialess v0.0.2
+	github.com/chinmay-sawant/skialess v0.0.3
 	github.com/hajimehoshi/ebiten/v2 v2.10.6
 	golang.org/x/image v0.49.0
 )
