@@ -14,6 +14,9 @@ func paintShape(img *image.NRGBA, op *layout.DisplayOp) {
 	if c.A == 0 {
 		return
 	}
+	if op.Kind != layout.DisplayOpLine && paintDisplayPath(img, op) {
+		return
+	}
 	bounds := shapeBounds(op).Intersect(img.Bounds())
 	if bounds.Empty() {
 		return
