@@ -1,6 +1,7 @@
 package bitmap
 
 import (
+	"context"
 	"fmt"
 	"image"
 
@@ -13,13 +14,16 @@ type paintItem struct {
 	group *layout.DisplayGroup
 }
 
-func paintOrdered(dst *image.NRGBA, d *layout.Display, faces *faceCache) error {
+func paintOrdered(ctx context.Context, dst *image.NRGBA, d *layout.Display, faces *faceCache) error {
 	items := map[*layout.DisplayGroup][]paintItem{}
 	seen := map[*layout.DisplayGroup]bool{}
 	areas := map[*layout.DisplayGroup]image.Rectangle{}
 	radii := map[*layout.DisplayGroup]float64{}
 	var prevText *layout.DisplayOp
 	for _, index := range d.Order {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if index < 0 || index >= len(d.Ops) {
 			continue
 		}
@@ -58,7 +62,7 @@ func paintOrdered(dst *image.NRGBA, d *layout.Display, faces *faceCache) error {
 			}
 		}
 	}
-	return paintGroup(dst, nil, items, areas, radii, faces)
+	return paintGroup(ctx, dst, nil, items, areas, radii, faces)
 }
 
 // withLeadingAutospace returns op moved right by the text-autospace gap layout

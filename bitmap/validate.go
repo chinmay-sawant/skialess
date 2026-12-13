@@ -9,9 +9,12 @@ import (
 
 const maxPixels = 16 * 1024 * 1024
 
-func validate(d *layout.Display) error {
-	if d.Width > maxPixels/d.Height {
-		return fmt.Errorf("bitmap: canvas exceeds %d pixels", maxPixels)
+func validate(d *layout.Display, maxPx int) error {
+	if maxPx <= 0 {
+		maxPx = maxPixels
+	}
+	if d.Width > maxPx/d.Height {
+		return fmt.Errorf("bitmap: canvas exceeds %d pixels", maxPx)
 	}
 	if err := masking.ValidateDisplay(d); err != nil {
 		return err
@@ -65,8 +68,8 @@ func validate(d *layout.Display) error {
 			return fmt.Errorf("bitmap: unsupported operation %d", op.Kind)
 		}
 	}
-	if d.Width > maxPixels/d.Height/(maxDepth+1) {
-		return fmt.Errorf("bitmap: canvas and blend buffers exceed %d pixels", maxPixels)
+	if d.Width > maxPx/d.Height/(maxDepth+1) {
+		return fmt.Errorf("bitmap: canvas and blend buffers exceed %d pixels", maxPx)
 	}
 	return nil
 }

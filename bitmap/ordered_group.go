@@ -1,6 +1,7 @@
 package bitmap
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"math"
@@ -15,13 +16,16 @@ const (
 	groupHalfWidthDiv = 2
 )
 
-func paintGroup(dst *image.NRGBA, group *layout.DisplayGroup,
+func paintGroup(ctx context.Context, dst *image.NRGBA, group *layout.DisplayGroup,
 	items map[*layout.DisplayGroup][]paintItem,
 	areas map[*layout.DisplayGroup]image.Rectangle,
 	radii map[*layout.DisplayGroup]float64,
 	faces *faceCache,
 ) error {
 	for _, item := range items[group] {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if item.op != nil {
 			if err := paintOp(dst, item.op, faces); err != nil {
 				return err
@@ -59,7 +63,7 @@ func paintGroup(dst *image.NRGBA, group *layout.DisplayGroup,
 			}
 		}
 		buffer := image.NewNRGBA(bufRect)
-		if err := paintGroup(buffer, item.group, items, areas, radii, faces); err != nil {
+		if err := paintGroup(ctx, buffer, item.group, items, areas, radii, faces); err != nil {
 			return err
 		}
 		if item.group.Mask != nil {
