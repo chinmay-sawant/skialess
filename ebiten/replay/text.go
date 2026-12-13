@@ -352,7 +352,7 @@ const (
 )
 
 // ErrFontPolicy means a user font breaks the untrusted font policy.
-var ErrFontPolicy = errors.New("ownframe: font rejected by policy")
+var ErrFontPolicy = errors.New("skialess: font rejected by policy")
 
 // ValidateUserFont allows only small parseable fonts with a bounded
 // glyph count. Bundled and system fonts skip this; call it on any

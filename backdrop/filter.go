@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Filter is the subset of backdrop-filter operations painted by OwnFrame.
+// Filter is the subset of backdrop-filter operations painted by skialess.
 type Filter struct {
 	BlurPx       float64
 	Saturation   float64

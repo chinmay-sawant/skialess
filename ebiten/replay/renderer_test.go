@@ -170,6 +170,22 @@ func textFace(op *layout.DisplayOp) *text.GoTextFace {
 	return defaultRenderer.textFace(op)
 }
 
+func Draw(dst *ebiten.Image, display *layout.Display, dx, dy float64) {
+	defaultRenderer.Draw(dst, display, dx, dy)
+}
+
+func DrawRect(dst *ebiten.Image, display *layout.Display, rect image.Rectangle, dx, dy float64) {
+	defaultRenderer.DrawRect(dst, display, rect, dx, dy)
+}
+
+func DrawVisible(dst *ebiten.Image, display *layout.Display, dx, dy float64) {
+	defaultRenderer.DrawVisible(dst, display, dx, dy)
+}
+
+func DrawZoomed(dst *ebiten.Image, display *layout.Display, zoom, dx, dy float64, pinZ int, pinDx, pinDy float64) {
+	defaultRenderer.DrawZoomed(dst, display, zoom, dx, dy, pinZ, pinDx, pinDy)
+}
+
 func TestPinZSeparatesScrollingAndViewportOperations(t *testing.T) {
 	body := &layout.DisplayOp{ZIndex: 1, ZIndexSet: true}
 	bar := &layout.DisplayOp{ZIndex: 2, ZIndexSet: true}

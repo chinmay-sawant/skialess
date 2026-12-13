@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  test-root:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Verify zero Ebiten in root module
+        run: |
+          if GOWORK=off go list -m all | grep -i ebiten; then
+            echo "root skialess module must not depend on ebiten"
+            exit 1
+          fi
+      - name: Vet and test root module
+        run: |
+          GOWORK=off go vet ./...
+          GOWORK=off go test -race ./...
+
+  test-ebiten:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ebiten/go.mod
+      - name: Install Linux audio/X11 headers for Ebiten
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev libasound2-dev
+      - name: Vet and test ebiten submodule
+        run: |
+          cd ebiten
+          go vet ./...
+          go test ./...

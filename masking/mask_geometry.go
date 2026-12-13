@@ -115,19 +115,5 @@ func maskOffsets(value string, bw, bh, iw, ih int) (float64, float64, error) {
 }
 
 func axisOffset(axis maskAxisPos, box, imageSize int) float64 {
-	if axis.hasOff {
-		off := positionOffset(axis.value, axis.percent, box, imageSize)
-		if axis.edge == "right" || axis.edge == "bottom" {
-			return float64(box-imageSize) - off
-		}
-		return off
-	}
-	return positionOffset(axis.value, axis.percent, box, imageSize)
-}
-
-func positionOffset(value float64, percent bool, box, imageSize int) float64 {
-	if percent {
-		return value * float64(box-imageSize)
-	}
-	return value
+	return axisOffsetF(axis, float64(box), float64(imageSize))
 }

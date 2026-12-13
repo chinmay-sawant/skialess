@@ -102,19 +102,18 @@ func loadSDFCornersShader() (*ebiten.Shader, error) {
 	return sdfCornersShader, sdfCornersShaderErr
 }
 
-// gpuBatchDefault is read once: OWNFRAME_GPU_BATCH=0 restores the legacy
-// per-op painters for A/B comparison.
+// gpuBatchDefault is read once: SKIALESS_GPU_BATCH=0 (or legacy
+// OWNFRAME_GPU_BATCH=0) restores the legacy per-op painters for A/B comparison.
 //
 //nolint:gochecknoglobals // reason: process-wide switch read once from the environment.
-var gpuBatchDefault = os.Getenv("OWNFRAME_GPU_BATCH") != "0"
+var gpuBatchDefault = os.Getenv("SKIALESS_GPU_BATCH") != "0" && os.Getenv("OWNFRAME_GPU_BATCH") != "0"
 
-// gpuBatchPhase3 is read once: OWNFRAME_GPU_BATCH_PHASE3=0 keeps the batcher
-// to plain rects, uniform rounded fills, uniform borders and lines. It turns
-// off per-corner radii, masked borders, 2D transforms and clip containment,
-// so a run can show how many flushes those features save.
+// gpuBatchPhase3 is read once: SKIALESS_GPU_BATCH_PHASE3=0 (or legacy
+// OWNFRAME_GPU_BATCH_PHASE3=0) keeps the batcher to plain rects, uniform
+// rounded fills, uniform borders and lines.
 //
 //nolint:gochecknoglobals // reason: process-wide diagnostic switch read once from the environment.
-var gpuBatchPhase3 = os.Getenv("OWNFRAME_GPU_BATCH_PHASE3") != "0"
+var gpuBatchPhase3 = os.Getenv("SKIALESS_GPU_BATCH_PHASE3") != "0" && os.Getenv("OWNFRAME_GPU_BATCH_PHASE3") != "0"
 
 // BatchStats counts what the rect batcher did since the last reset.
 type BatchStats struct {

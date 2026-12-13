@@ -63,8 +63,3 @@ func (renderer *Renderer) DrawZoomed(dst *ebiten.Image, display *layout.Display,
 
 	renderer.DrawVisiblePinned(dst, renderer.zoomed(display, zoom), dx, dy, pinZ, pinDx, pinDy)
 }
-
-// DrawZoomed draws display at zoom with the default renderer.
-func DrawZoomed(dst *ebiten.Image, display *layout.Display, zoom, dx, dy float64, pinZ int, pinDx, pinDy float64) {
-	defaultRenderer.DrawZoomed(dst, display, zoom, dx, dy, pinZ, pinDx, pinDy)
-}
