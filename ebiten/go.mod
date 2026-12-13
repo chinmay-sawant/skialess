@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	github.com/chinmay-sawant/blinkless v0.1.16-allocfix.3.0.20261211122227-12057074894d
-	github.com/chinmay-sawant/skialess v0.0.0
+	github.com/chinmay-sawant/skialess v0.0.1
 	github.com/hajimehoshi/ebiten/v2 v2.10.6
 	golang.org/x/image v0.49.0
 )
@@ -40,5 +40,3 @@ require (
 	modernc.org/token v1.1.0 // indirect
 	star-tex.org/x/tex v0.7.1 // indirect
 )
-
-replace github.com/chinmay-sawant/skialess => ..
