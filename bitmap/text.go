@@ -57,11 +57,11 @@ func paintTextFill(dst *image.NRGBA, op *layout.DisplayOp, face font.Face, conte
 	}
 	gap := op.TextAutospaceGap() * pxPerPt
 	runW := op.W * pxPerPt
-	drawString(&draw, content, letterSpacingPx(op), gap, runW)
+	drawString(&draw, content, letterSpacingPx(op), gap, runW, wordSpacingPx(op))
 
 	if layout.DisplayFakeBold(op) {
 		draw.Dot = fixed.Point26_6{X: fixed.Int26_6(math.Round(x*pxPerPt*fixedPointScale)) + fixed.I(1), Y: fixed.Int26_6(math.Round(y * pxPerPt * fixedPointScale))}
-		drawString(&draw, content, letterSpacingPx(op), gap, runW)
+		drawString(&draw, content, letterSpacingPx(op), gap, runW, wordSpacingPx(op))
 	}
 }
 
@@ -81,6 +81,11 @@ func shapedOrPlainText(op *layout.DisplayOp) string {
 // there so drawSegment draws one glyph per call, which drops the face's pair
 // kerning: font.Drawer kerns the glyphs inside one DrawString call only.
 const noKernSpacing = 1e-9
+
+// wordSpacingPx is the extra advance after each space in pixels.
+func wordSpacingPx(op *layout.DisplayOp) float64 {
+	return layout.DisplayWordSpacing(op) * pxPerPt
+}
 
 // letterSpacingPx is the letter spacing of op in pixels. A run whose font
 // features turn kerning off (font-kerning: none, "kern" 0) gets noKernSpacing

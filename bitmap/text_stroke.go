@@ -99,7 +99,7 @@ func paintStrokeRings(
 					Y: fixed.Int26_6(math.Round((y*pxPerPt + ring*math.Sin(angle)) * fixedPointScale)),
 				},
 			}
-			drawString(&drawer, content, letterSpacingPx(op), op.TextAutospaceGap()*pxPerPt, op.W*pxPerPt)
+			drawString(&drawer, content, letterSpacingPx(op), op.TextAutospaceGap()*pxPerPt, op.W*pxPerPt, wordSpacingPx(op))
 		}
 	}
 }
