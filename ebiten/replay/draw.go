@@ -379,7 +379,7 @@ func (renderer *Renderer) DrawVisiblePinned(dst *ebiten.Image, display *layout.D
 
 	renderer.paintChunked(dst, display, func(op *layout.DisplayOp) (float64, float64, bool) {
 		odx, ody, r := dx, dy, rect
-		if pinZ > 0 && op.ZIndexSet && op.ZIndex >= pinZ {
+		if pinZ > 0 && op.ZIndexSet && int(op.ZIndex) >= pinZ {
 			odx, ody, r = pinDx, pinDy, pinRect
 		}
 

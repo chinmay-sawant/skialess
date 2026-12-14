@@ -52,7 +52,9 @@ func TestBitmapBackgroundBlendModeMultiply(t *testing.T) {
 			`background-blend-mode:`+mode+`"></div></body>`, 220, 50)
 	}
 
-	normal, multiply := page("normal")(133, 27), page("multiply")(133, 27)
+	// (100, 20) is the circle centre: the div is 200x40 and the gradient
+	// sits at 50% 50% with a 14px stop, so (133, 27) would miss it.
+	normal, multiply := page("normal")(100, 20), page("multiply")(100, 20)
 
 	if normal == multiply {
 		t.Fatalf("multiply left the circle at %+v, same as normal", multiply)
