@@ -32,25 +32,25 @@ const (
 // glyphs keep their default forms and advances. That is the degraded picture a
 // fallback page shows instead of failing; the display-list replay applies the
 // features.
-func drawString(d *font.Drawer, s string, spacing, gap, runW float64) {
+func drawString(d *font.Drawer, s string, spacing, gap, runW, wordSpacing float64) {
 	if strings.ContainsRune(s, '\t') {
-		drawTabbedString(d, s, spacing, gap, runW)
+		drawTabbedString(d, s, spacing, gap, runW, wordSpacing)
 		return
 	}
-	drawSegment(d, s, spacing, gap)
+	drawSegment(d, s, spacing, gap, wordSpacing)
 }
 
-func drawTabbedString(d *font.Drawer, s string, spacing, gap, runW float64) {
+func drawTabbedString(d *font.Drawer, s string, spacing, gap, runW, wordSpacing float64) {
 	parts := strings.Split(s, "\t")
 	tabCount := len(parts) - 1
 	if tabCount <= 0 {
-		drawSegment(d, s, spacing, gap)
+		drawSegment(d, s, spacing, gap, wordSpacing)
 		return
 	}
 
 	var totalSegW fixed.Int26_6
 	for _, seg := range parts {
-		totalSegW += measureSegment(d, seg, spacing, gap)
+		totalSegW += measureSegment(d, seg, spacing, gap, wordSpacing)
 	}
 
 	runWFixed := fixed.Int26_6(math.Round(runW * fixedPointScale))
@@ -61,7 +61,7 @@ func drawTabbedString(d *font.Drawer, s string, spacing, gap, runW float64) {
 
 	for i, seg := range parts {
 		if seg != "" {
-			drawSegment(d, seg, spacing, gap)
+			drawSegment(d, seg, spacing, gap, wordSpacing)
 		}
 		if i < tabCount {
 			d.Dot.X += tabW
@@ -69,11 +69,11 @@ func drawTabbedString(d *font.Drawer, s string, spacing, gap, runW float64) {
 	}
 }
 
-func measureSegment(d *font.Drawer, s string, spacing, gap float64) fixed.Int26_6 {
+func measureSegment(d *font.Drawer, s string, spacing, gap, wordSpacing float64) fixed.Int26_6 {
 	if s == "" {
 		return 0
 	}
-	if spacing == 0 && gap == 0 {
+	if spacing == 0 && gap == 0 && wordSpacing == 0 {
 		return d.MeasureString(s)
 	}
 	var total fixed.Int26_6
@@ -82,13 +82,16 @@ func measureSegment(d *font.Drawer, s string, spacing, gap float64) fixed.Int26_
 		total += fixedSpacing(masking.AutospaceGapBetween(prev, r, gap))
 		total += d.MeasureString(string(r))
 		total += fixedSpacing(spacing)
+		if r == ' ' {
+			total += fixedSpacing(wordSpacing)
+		}
 		prev = r
 	}
 	return total
 }
 
-func drawSegment(d *font.Drawer, s string, spacing, gap float64) {
-	if spacing == 0 && gap == 0 {
+func drawSegment(d *font.Drawer, s string, spacing, gap, wordSpacing float64) {
+	if spacing == 0 && gap == 0 && wordSpacing == 0 {
 		d.DrawString(s)
 		return
 	}
@@ -97,6 +100,9 @@ func drawSegment(d *font.Drawer, s string, spacing, gap float64) {
 		d.Dot.X += fixedSpacing(masking.AutospaceGapBetween(prev, r, gap))
 		d.DrawString(string(r))
 		d.Dot.X += fixedSpacing(spacing)
+		if r == ' ' {
+			d.Dot.X += fixedSpacing(wordSpacing)
+		}
 		prev = r
 	}
 }

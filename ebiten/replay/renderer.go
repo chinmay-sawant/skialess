@@ -324,7 +324,7 @@ func (renderer *Renderer) visitVisibleZ(dst *ebiten.Image, d *layout.Display, dx
 }
 
 func atPinZ(op *layout.DisplayOp, z int) bool {
-	return z > 0 && op.ZIndexSet && op.ZIndex >= z
+	return z > 0 && op.ZIndexSet && int(op.ZIndex) >= z
 }
 
 func scrollContentOp(op *layout.DisplayOp, z int) bool {

@@ -47,7 +47,7 @@ func maskLayerPixels(bounds image.Rectangle, layer layout.MaskLayer, desc *layou
 	if b.Empty() {
 		return nil, fmt.Errorf("mask: empty image")
 	}
-	w, h, err := maskDimensions(layer.Size, b.Dx(), b.Dy(), originBox.Dx(), originBox.Dy())
+	w, h, err := maskDimensions(maskLayerSize(layer), b.Dx(), b.Dy(), originBox.Dx(), originBox.Dy())
 	if err != nil {
 		return nil, err
 	}
@@ -61,4 +61,22 @@ func maskLayerPixels(bounds image.Rectangle, layer layout.MaskLayer, desc *layou
 	scaled := image.NewNRGBA(image.Rect(0, 0, w, h))
 	xdraw.BiLinear.Scale(scaled, scaled.Bounds(), source, b, draw.Src, nil)
 	return paintMaskPixels(alpha, bounds.Dx(), bounds.Dy(), localClip, scaled, ox+px, oy+py, layer), nil
+}
+
+// maskLayerSize returns the used mask-size of one layer. A CSS gradient has
+// no intrinsic size, so an automatic size fills the origin box. Its PNG is
+// rendered in points, so taking the pixel count as a size in device pixels
+// would leave a gap at the far edge that the next repeated tile fills.
+func maskLayerSize(layer layout.MaskLayer) string {
+	source := strings.ToLower(strings.TrimSpace(layer.Source))
+	if !strings.Contains(source, "-gradient(") {
+		return layer.Size
+	}
+
+	switch strings.Join(strings.Fields(strings.ToLower(layer.Size)), " ") {
+	case "", "auto", "auto auto":
+		return "100% 100%"
+	}
+
+	return layer.Size
 }
