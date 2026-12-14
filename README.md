@@ -5,26 +5,36 @@ Pure-Go CSS display-list rasterization engine and Ebiten Kage GPU replay backend
 `skialess` sits between layout and host applications:
 
 1. **blinkless** parses HTML and CSS, resolves layout, and emits `*layout.Display` ops.
-2. **skialess** owns CSS paint semantics, CPU rasterization (`*image.RGBA`), GPU capability gating, and Ebiten Kage shader replay.
+2. **skialess** owns CSS paint semantics, CPU rasterization (`image.Image` backed by `*image.NRGBA`), GPU capability gating, and Ebiten Kage shader replay.
 3. **Host apps** consume the backend they need: [ownframe](https://github.com/chinmay-sawant/ownframe) imports both CPU and Ebiten GPU backends; [gowkhtmltopdf](https://github.com/chinmay-sawant/gowkhtmltopdf) imports only the pure-Go root module with zero Ebiten or GUI dependencies.
 
 ## Two-module layout
 
-`skialess` splits into two Go modules inside one repository so headless callers never pull `ebiten/v2` into their module graph:
+`skialess` splits into two Go modules inside one repository (Go `1.26.12`) so headless callers never pull `ebiten/v2` into their module graph:
 
-| Module | Dependencies | Packages |
-|---|---|---|
-| `github.com/chinmay-sawant/skialess` (root) | Pure Go (`blinkless`, `golang.org/x/image`, `golang.org/x/text`). Zero Ebiten or cgo. | `backdrop`, `masking`, `bitmap`, `layer`, `replayable` |
-| `github.com/chinmay-sawant/skialess/ebiten` (`ebiten/`) | Adds `github.com/hajimehoshi/ebiten/v2`. | `ebiten/replay` (GPU renderer + 4 Kage shaders) |
+| Module | Latest tag | Dependencies | Packages |
+|---|---|---|---|
+| `github.com/chinmay-sawant/skialess` (root) | `v0.1.0` | Pure Go (`blinkless v0.2.0`, `golang.org/x/image`, `golang.org/x/text`). Zero Ebiten or cgo. | `backdrop`, `masking`, `bitmap`, `layer`, `replayable` |
+| `github.com/chinmay-sawant/skialess/ebiten` (`ebiten/`) | `ebiten/v0.1.0` | Adds `github.com/hajimehoshi/ebiten/v2` (requires `skialess v0.1.0`, `blinkless v0.2.0`). | `ebiten/replay` (GPU renderer + 4 Kage shaders) |
+
+Install only the module you need:
+
+```sh
+# Headless pure-Go module (CPU rasterizer, masking, capability gate)
+go get github.com/chinmay-sawant/skialess@v0.1.0
+
+# Ebiten GPU replay submodule
+go get github.com/chinmay-sawant/skialess/ebiten@v0.1.0
+```
 
 ## Packages
 
 - **`backdrop`**: Parses CSS `backdrop-filter` lists (`blur()`, `saturate()`, `refract()`) with shared caps and validation.
-- **`masking`**: Shared CSS paint rules for CPU, GPU, and PDF consumers. Covers resolved RGBA colors, border radii (`FillRadii`, `RadiiXY`), blend modes (`BlendNormal`, `BlendSeparable`, `BlendSupported`, `BlendModeID`), mask geometry, mask placement (`BoxRectForToken`, `ParseRepeatShorthand`, `ResolveTileAxis`, `GradientTileSize`, `PositionAnchor`, `CombineAlpha`), grid lines, image decode guards, text matrices, text shaping helpers, and `ValidateDisplay`.
-- **`bitmap`**: Pure-Go CPU rasterizer from `*layout.Display` to `*image.RGBA`. Handles ordered paint, element groups, separable and non-separable blend modes, CPU backdrop blur, rounded fills/borders, corner-shape paths, text fill/stroke/transform/spacing, images, and viewports.
+- **`masking`**: Shared CSS paint rules for CPU, GPU, and PDF consumers. Covers resolved RGBA colors, border radii (`FillRadii`, `RadiiXY`), blend modes (`BlendNormal`, `BlendSeparable`, `BlendSupported`, `BlendModeID`), mask geometry and auto-sized gradient mask layers, mask placement (`BoxRectForToken`, `ParseRepeatShorthand`, `ResolveTileAxis`, `GradientTileSize`, `PositionAnchor`, `CombineAlpha`), grid lines, image decode guards, text matrices, OpenType font-feature parsing (`ParseFontFeatures`), text shaping helpers, and `ValidateDisplay`.
+- **`bitmap`**: Pure-Go CPU rasterizer from `*layout.Display` to `image.Image` (`*image.NRGBA`). Handles ordered paint, element groups, separable and non-separable blend modes, CPU backdrop blur, rounded fills/borders, corner-shape paths, 3D perspective-projected rect polygons, images (`background-blend-mode` on axis-aligned layers and `image-rendering` nearest-neighbor for `pixelated`, `crisp-edges`, and `optimizespeed`), text fill/stroke/transform/spacing (OpenType `ShapedText()`, `font-kerning: none`, `letter-spacing`, and `word-spacing`), and viewports.
 - **`layer`**: Shared promoted-layer types (`LayerSpec`, `LayerSource`, `InvertLayerMatrix`) used by host compositors.
 - **`replayable`**: Pure-Go capability gate (`Replayable(*layout.Display) bool`) that reports whether a display list can run on the GPU replay path or should fall back to `bitmap`.
-- **`ebiten/replay`**: Ebiten GPU display-list renderer with batched SDF rects, pre-shader uniform/vertex packing, chunk/corner/layer/text caches, and four embedded Kage shaders (`sdf_rect.kage`, `sdf_rect_corners.kage`, `group_blend.kage`, `backdrop_blur.kage`).
+- **`ebiten/replay`**: Ebiten GPU display-list renderer aligned with `blinkless v0.2.0` `int32` z-index ordering, with batched SDF rects, pre-shader uniform/vertex packing, chunk/corner/layer/text caches, and four embedded Kage shaders (`sdf_rect.kage`, `sdf_rect_corners.kage`, `group_blend.kage`, `backdrop_blur.kage`).
 
 ## Usage
 
@@ -62,32 +72,42 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_ = img // *image.RGBA
+	_ = img // image.Image (*image.NRGBA)
 }
 ```
 
 ### Ebiten GPU replay
 
-Import `github.com/chinmay-sawant/skialess/ebiten/replay` and `github.com/chinmay-sawant/skialess/replayable`:
+Import `github.com/chinmay-sawant/skialess/ebiten/replay` and `github.com/chinmay-sawant/skialess/replayable`. The zero value of `replay.Renderer` is ready to draw; call `Close` on the owning Ebiten loop when releasing retained GPU caches:
 
 ```go
+var renderer replay.Renderer
+defer renderer.Close()
+
 if replayable.Replayable(display) {
-	renderer := replay.NewRenderer()
-	renderer.Draw(dst, display)
+	renderer.Draw(dst, display, 0, 0) // dx, dy scroll offset in pixels
 }
 ```
 
 ## Testing
 
+The root `Makefile` mirrors `.github/workflows/ci.yml` and caps Go test concurrency (`TEST_P=2 TEST_PARALLEL=2` by default):
+
 ```sh
-# Pure-Go root module
-GOWORK=off go test ./...
+# Full local gate: root module (zero-Ebiten check, go vet, race tests) + ebiten submodule
+make test
 
-# Verify root module has zero Ebiten dependencies
-GOWORK=off go list -m all | grep -i ebiten
+# Root module only (useful on headless hosts without X11/OpenGL/ALSA headers)
+make test-root
 
-# Ebiten GPU replay module
-cd ebiten && go test ./...
+# Ebiten GPU replay submodule only (needs libgl1-mesa-dev, xorg-dev, libasound2-dev on Linux)
+make test-ebiten
+
+# go vet across both modules plus gofmt check
+make lint
+
+# Format the whole tree
+make fmt
 ```
 
 ## License
