@@ -36,7 +36,10 @@ func paintImage(dst *image.NRGBA, op *layout.DisplayOp) error {
 	if masking.SkipImageSize(op) {
 		return nil
 	}
-	b := src.Bounds()
+	b := fixedTemplateSourceBounds(op, src.Bounds())
+	if b.Empty() {
+		return nil
+	}
 	maskAlpha := masking.Channel(alpha)
 	var opts *xdraw.Options
 	if maskAlpha < channelMax {
@@ -80,6 +83,57 @@ func paintImage(dst *image.NRGBA, op *layout.DisplayOp) error {
 	matrix := f64.Aff3{m.A * sx, m.C * sy, x * pxPerPt, m.B * sx, m.D * sy, y * pxPerPt}
 	imageTransformer(op).Transform(dst, matrix, src, b, draw.Over, opts)
 	return nil
+}
+
+// fixedTemplateSourceBounds narrows a fixed-background template op's source
+// image to the part its clipped template rect actually shows. Layout renders
+// the full page-anchored tile image and clips the template geometry to the
+// element box, so painting the whole image into that smaller rect would squeeze
+// the tile instead of cropping it. Sliver templates that miss the tile return
+// an empty rectangle and paint nothing.
+func fixedTemplateSourceBounds(op *layout.DisplayOp, bounds image.Rectangle) image.Rectangle {
+	info := op.BgFixedValue()
+	if info == nil || info.TileW <= 0 || info.TileH <= 0 || info.PageH <= 0 {
+		return bounds
+	}
+
+	pageTop := math.Floor(op.Y/info.PageH) * info.PageH
+	tileX, tileY := info.AnchorX, pageTop+info.AnchorY
+	u0 := (op.X - tileX) / info.TileW
+	v0 := (op.Y - tileY) / info.TileH
+	u1 := u0 + op.W/info.TileW
+	v1 := v0 + op.H/info.TileH
+
+	if u1 <= 0 || u0 >= 1 || v1 <= 0 || v0 >= 1 {
+		return image.Rectangle{}
+	}
+
+	u0 = math.Max(0, math.Min(1, u0))
+	v0 = math.Max(0, math.Min(1, v0))
+	u1 = math.Max(0, math.Min(1, u1))
+	v1 = math.Max(0, math.Min(1, v1))
+
+	w, h := bounds.Dx(), bounds.Dy()
+	px0 := int(math.Round(u0 * float64(w)))
+	py0 := int(math.Round(v0 * float64(h)))
+	px1 := int(math.Round(u1 * float64(w)))
+	py1 := int(math.Round(v1 * float64(h)))
+
+	if px1 <= px0 {
+		if px0 >= w {
+			px0 = w - 1
+		}
+		px1 = min(px0+1, w)
+	}
+
+	if py1 <= py0 {
+		if py0 >= h {
+			py0 = h - 1
+		}
+		py1 = min(py0+1, h)
+	}
+
+	return image.Rect(bounds.Min.X+px0, bounds.Min.Y+py0, bounds.Min.X+px1, bounds.Min.Y+py1)
 }
 
 // paintBlendedImage draws an axis-aligned image whose op carries a CSS blend
