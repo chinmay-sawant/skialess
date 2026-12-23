@@ -13,7 +13,9 @@ import (
 // boundaries. Any other rotation or a rotated/projected synthetic oblique keep
 // the software painter.
 func replayableText(op *layout.DisplayOp) bool {
-	if op.Font == nil || !masking.ReplayableTextRotation(op) {
+	// Upright vertical runs need the per-glyph expansion the software
+	// painter does.
+	if op.Font == nil || op.UprightText() || !masking.ReplayableTextRotation(op) {
 		return false
 	}
 	if op.FakeOblique {

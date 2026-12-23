@@ -20,6 +20,24 @@ func Channel(v float64) uint8 {
 	return channel(Clamp01(v))
 }
 
+// TextUnderColor returns the color that lies beneath a gradient or image text
+// fill and shows where the picture is transparent: the run color at its own
+// alpha. Element opacity is not included; the glyph mask carries it.
+func TextUnderColor(op *layout.DisplayOp) color.NRGBA {
+	return color.NRGBA{R: Channel(op.R), G: Channel(op.G), B: Channel(op.B), A: Channel(op.TextFlatAlpha())}
+}
+
+// TextStrokeUnderColor is TextUnderColor for the outline: the stroke color at
+// its own alpha, beneath a stroke-image.
+func TextStrokeUnderColor(op *layout.DisplayOp) color.NRGBA {
+	_, rgb, ok := op.TextStroke()
+	if !ok {
+		return color.NRGBA{}
+	}
+
+	return color.NRGBA{R: Channel(rgb[0]), G: Channel(rgb[1]), B: Channel(rgb[2]), A: Channel(op.TextStrokeAlpha())}
+}
+
 func PaintColor(op *layout.DisplayOp) (r, g, b, a float64) {
 	if op == nil {
 		return 0, 0, 0, 0

@@ -31,6 +31,14 @@ const (
 // glyph edge and paints over the fill. A transparent fill hides nothing, so
 // there the inside of the glyph is cut out of the outline (hollowOutline).
 func paintTextStroke(dst *image.NRGBA, op *layout.DisplayOp, face font.Face, content string, x, y float64) {
+	paintTextStrokeAt(dst, op, face, content, x, y, op.TextStrokeAlpha())
+}
+
+// paintTextStrokeAt is paintTextStroke at the given outline alpha. A
+// stroke-image mask passes 1: the color's alpha does not fade the image.
+func paintTextStrokeAt(
+	dst *image.NRGBA, op *layout.DisplayOp, face font.Face, content string, x, y, strokeAlpha float64,
+) {
 	width, rgb, ok := op.TextStroke()
 	if !ok {
 		return
@@ -43,7 +51,7 @@ func paintTextStroke(dst *image.NRGBA, op *layout.DisplayOp, face font.Face, con
 		opacity /= float64(op.Alpha)
 	}
 
-	opacity *= op.TextStrokeAlpha()
+	opacity *= strokeAlpha
 
 	radius := width * pxPerPt / strokeHalfWidthDivisor
 	hollow := transparentFill(op)

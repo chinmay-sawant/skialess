@@ -860,6 +860,9 @@ func sigTextFill(h uint64, op *layout.DisplayOp) uint64 {
 		h = mix64(h, imageBytesKey(&img))
 	}
 
+	// The color under the fill shows where the image is transparent.
+	h = mixF(h, op.TextFlatAlpha())
+
 	// A host tint recolors the fill image without changing its bytes.
 	r, g, b, mix := op.TextFillTint()
 	for _, v := range [4]float64{r, g, b, mix} {

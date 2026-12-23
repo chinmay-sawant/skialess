@@ -265,6 +265,13 @@ const (
 func (renderer *Renderer) drawTextStroke(
 	dst *ebiten.Image, face *text.GoTextFace, content string, x, y float64, op *layout.DisplayOp,
 ) {
+	renderer.drawTextStrokeAt(dst, face, content, x, y, op, op.TextStrokeAlpha())
+}
+
+// drawTextStrokeAt is drawTextStroke at the given outline alpha.
+func (renderer *Renderer) drawTextStrokeAt(
+	dst *ebiten.Image, face *text.GoTextFace, content string, x, y float64, op *layout.DisplayOp, alpha float64,
+) {
 	width, color, ok := op.TextStroke()
 	if !ok {
 		return
@@ -292,7 +299,6 @@ func (renderer *Renderer) drawTextStroke(
 		}
 	}
 
-	alpha := op.TextStrokeAlpha()
 	if alpha >= 1 {
 		drawRings(dst, x, y)
 

@@ -2,6 +2,7 @@ package bitmap
 
 import (
 	"image"
+	"image/color"
 	"image/draw"
 	"math"
 
@@ -50,8 +51,8 @@ func paintGradientText(dst *image.NRGBA, op *layout.DisplayOp, face font.Face, c
 
 	if hasStroke {
 		mask := image.NewNRGBA(rect)
-		paintTextStroke(mask, op, face, content, x, y)
-		applyTextGradient(dst, mask, &stroke, textTint{})
+		paintTextStrokeAt(mask, op, face, content, x, y, 1)
+		applyTextGradient(dst, mask, &stroke, textTint{}, masking.TextStrokeUnderColor(op))
 	} else {
 		paintTextStroke(dst, op, face, content, x, y)
 	}
@@ -59,7 +60,7 @@ func paintGradientText(dst *image.NRGBA, op *layout.DisplayOp, face font.Face, c
 	if hasFill {
 		mask := image.NewNRGBA(rect)
 		paintTextFill(mask, op, face, content, x, y)
-		applyTextGradient(dst, mask, &fill, newTextTint(op))
+		applyTextGradient(dst, mask, &fill, newTextTint(op), masking.TextUnderColor(op))
 
 		return true
 	}
@@ -94,8 +95,12 @@ func (t textTint) apply(pix []uint8) {
 
 // applyTextGradient composites the gradient over dst where mask has ink. The
 // gradient op holds canvas points; a bitmap page has no scroll offset. A tint
-// with a mix above zero recolors the gradient before the mask is applied.
-func applyTextGradient(dst, mask *image.NRGBA, gradient *layout.DisplayOp, tint textTint) {
+// with a mix above zero recolors the gradient before the mask is applied. under
+// lies beneath the gradient and shares its coverage, so it adds no dark fringe
+// to an opaque gradient.
+func applyTextGradient(
+	dst, mask *image.NRGBA, gradient *layout.DisplayOp, tint textTint, under color.NRGBA,
+) {
 	rect := mask.Bounds()
 
 	src, _, skip, err := masking.DecodeImage(gradient)
@@ -116,13 +121,22 @@ func applyTextGradient(dst, mask *image.NRGBA, gradient *layout.DisplayOp, tint 
 	painted := image.NewNRGBA(rect)
 	xdraw.BiLinear.Scale(painted, frame, src, src.Bounds(), draw.Src, nil)
 
+	if tint.mix > 0 {
+		for i := 0; i+3 < len(painted.Pix); i += 4 {
+			tint.apply(painted.Pix[i : i+3])
+		}
+	}
+
+	if under.A > 0 {
+		base := image.NewNRGBA(rect)
+		draw.Draw(base, rect, image.NewUniform(under), image.Point{}, draw.Src)
+		draw.Draw(base, rect, painted, rect.Min, draw.Over)
+		painted = base
+	}
+
 	// The mask carries the run alpha (opacity and antialiasing); keep the
 	// gradient color and scale only its alpha.
 	for i := 0; i+3 < len(painted.Pix) && i+3 < len(mask.Pix); i += 4 {
-		if tint.mix > 0 {
-			tint.apply(painted.Pix[i : i+3])
-		}
-
 		painted.Pix[i+3] = uint8(uint32(painted.Pix[i+3]) * uint32(mask.Pix[i+3]) / channelMax & channelMax)
 	}
 

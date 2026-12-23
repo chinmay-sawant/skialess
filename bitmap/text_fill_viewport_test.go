@@ -27,8 +27,8 @@ func TestSoftwarePainterGradientTextViewport(t *testing.T) {
 			t.Fatalf("zoom %v: viewport: %v", zoom, viewErr)
 		}
 
-		// The last line sits at y=98..128 on the page; the view starts 4px down.
-		y0, y1 := int(float64(98-4)*zoom), int(float64(128-4)*zoom)
+		// The last line sits at y=68..98 on the page; the view starts 4px down.
+		y0, y1 := int(float64(68-4)*zoom), int(float64(98-4)*zoom)
 		_, end := textFillEnds(view, y0, y1)
 
 		if math.IsNaN(end) || end < 0.85 {

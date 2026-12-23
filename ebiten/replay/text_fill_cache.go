@@ -53,6 +53,8 @@ type gradientTextKey struct {
 	color        color.RGBA
 	strokeWidth  float64
 	strokeColor  [3]float64
+	flatAlpha    float64 // alpha of the color under the fill
+	strokeAlpha  float64 // alpha of the color under the outline
 	fill, stroke gradientLayerKey
 }
 
@@ -339,12 +341,15 @@ func (renderer *Renderer) gradientTextKey(run *gradientRun, offX, offY float64, 
 		run:    newTextRasterKey(run.op, run.content, offX, offY),
 		linear: [4]float64{at.Element(0, 0), at.Element(0, 1), at.Element(1, 0), at.Element(1, 1)},
 		color:  rgba(run.op),
-		fill:   gradientKeyOf(renderer, &run.fill),
-		stroke: gradientKeyOf(renderer, &run.stroke),
+
+		flatAlpha: run.op.TextFlatAlpha(),
+		fill:      gradientKeyOf(renderer, &run.fill),
+		stroke:    gradientKeyOf(renderer, &run.stroke),
 	}
 
 	if width, clr, ok := run.op.TextStroke(); ok {
 		key.strokeWidth, key.strokeColor = width, clr
+		key.strokeAlpha = run.op.TextStrokeAlpha()
 	}
 
 	return key

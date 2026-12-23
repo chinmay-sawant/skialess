@@ -49,6 +49,9 @@ func PaintWithOptions(ctx context.Context, d *layout.Display, opts PaintOptions)
 	if d == nil || d.Width < 1 || d.Height < 1 {
 		return nil, nil
 	}
+	// Upright vertical runs become one horizontal op per glyph; drawn as they
+	// stand, the glyphs would turn with the column.
+	d = d.ExpandUprightText()
 	maxPx := opts.MaxPixels
 	if maxPx <= 0 {
 		maxPx = maxPixels

@@ -2,9 +2,11 @@ package replay
 
 import (
 	"github.com/chinmay-sawant/blinkless/layout"
+	"github.com/chinmay-sawant/skialess/masking"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"image"
+	"image/color"
 	"math"
 	"strings"
 )
@@ -25,6 +27,9 @@ type gradientLayer struct {
 	// (Op.SetTextFillTint): the color and the mix 0..1. Only the glyph fill
 	// layer carries one. A zero mix leaves the image as laid out.
 	tint layerTint
+	// under is the color beneath the image, seen where it is transparent. Its
+	// alpha does not fade the image.
+	under color.NRGBA
 }
 
 // layerTint is a recolor of a gradient layer: red, green and blue 0..1 and the
@@ -99,7 +104,12 @@ func (renderer *Renderer) drawGradientRun(
 		fill:   newGradientLayer(fill, hasFill, op, ascent),
 		stroke: newGradientLayer(stroke, hasStroke, op, ascent),
 	}
+	if run.stroke.ok {
+		run.stroke.under = masking.TextStrokeUnderColor(op)
+	}
+
 	if run.fill.ok {
+		run.fill.under = masking.TextUnderColor(op)
 		if r, g, b, mix := op.TextFillTint(); mix > 0 {
 			run.fill.tint = layerTint{r: float32(r), g: float32(g), b: float32(b), mix: float32(mix)}
 		}
@@ -178,7 +188,20 @@ func (renderer *Renderer) composeGradientRun(target *ebiten.Image, rect image.Re
 	}
 
 	if run.stroke.ok {
-		renderer.maskGradient(target, rect, &run.stroke, geom, flatStroke)
+		// The color's alpha belongs to run.stroke.under, not to the mask.
+		maskStroke := func(dst *ebiten.Image, g ebiten.GeoM) {
+			if run.plain {
+				renderer.drawTextStrokeAt(dst, run.face, run.content, g.Element(0, geomTransCol), g.Element(1, geomTransCol), run.op, 1)
+
+				return
+			}
+
+			opaque := *run.op
+			opaque.Alpha = 1
+			renderer.drawXformTextStroke(dst, run.face, run.content, g, &opaque)
+		}
+
+		renderer.maskGradient(target, rect, &run.stroke, geom, maskStroke)
 	} else {
 		flatStroke(target, geom)
 	}
@@ -247,11 +270,18 @@ func (renderer *Renderer) maskGradient(
 	}
 
 	painted.view.DrawImage(src, &srcOpts)
-	painted.view.DrawImage(mask.view, &ebiten.DrawImageOptions{Blend: ebiten.BlendDestinationIn})
-
 	if layer.tint.tinted() {
 		renderer.addLayerTint(painted.view, rect.Dx(), rect.Dy(), layer.tint)
 	}
+
+	if layer.under.A > 0 {
+		opts := ebiten.DrawImageOptions{Blend: ebiten.BlendDestinationOver}
+		opts.GeoM.Scale(float64(rect.Dx()), float64(rect.Dy()))
+		opts.ColorScale.ScaleWithColor(layer.under)
+		painted.view.DrawImage(renderer.gradText.tintPixel(), &opts)
+	}
+
+	painted.view.DrawImage(mask.view, &ebiten.DrawImageOptions{Blend: ebiten.BlendDestinationIn})
 
 	target.DrawImage(painted.view, &ebiten.DrawImageOptions{GeoM: at})
 }

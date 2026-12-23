@@ -109,7 +109,7 @@ func textFillLayout(t *testing.T, brk string) image.Image {
 	return img
 }
 
-// TestSoftwarePainterGradientText: slice lays the four lines end to end, so
+// TestSoftwarePainterGradientText: slice lays the three lines end to end, so
 // the first line starts red and the last ends blue, while clone gives the last
 // short line a whole red to blue run.
 func TestSoftwarePainterGradientText(t *testing.T) {
@@ -117,13 +117,14 @@ func TestSoftwarePainterGradientText(t *testing.T) {
 
 	slice, clone := textFillLayout(t, "slice"), textFillLayout(t, "clone")
 
-	// The paragraph has four 30px lines from y=8.
+	// The paragraph has three 30px lines from y=8. The last one starts 0.69 of
+	// the way along the sliced gradient.
 	line := func(i int) (int, int) { return 8 + i*30, 8 + (i+1)*30 }
 
 	y0, y1 := line(0)
 	start, _ := textFillEnds(slice, y0, y1)
 
-	y0, y1 = line(3)
+	y0, y1 = line(2)
 	lastStart, lastEnd := textFillEnds(slice, y0, y1)
 	cloneStart, cloneEnd := textFillEnds(clone, y0, y1)
 
@@ -131,7 +132,7 @@ func TestSoftwarePainterGradientText(t *testing.T) {
 		t.Errorf("slice first line starts at gradient position %.2f, want red (0)", start)
 	}
 
-	if math.IsNaN(lastEnd) || lastEnd < 0.88 || lastStart < 0.7 {
+	if math.IsNaN(lastEnd) || lastEnd < 0.88 || lastStart < 0.65 {
 		t.Errorf("slice last line runs %.2f to %.2f, want the blue tail", lastStart, lastEnd)
 	}
 
