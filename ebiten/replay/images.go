@@ -160,7 +160,13 @@ func (renderer *Renderer) decodedImage(op *layout.DisplayOp) *ebiten.Image {
 const (
 	imageCacheLimit     = 256
 	maxImageCachePixels = 16 << 20
-	imageKeyRingSize    = 64
+	// unmanagedImageMinSide allocates larger textures (such as 512x512 album
+	// covers and big chunk/layer surfaces) outside Ebitengine's managed
+	// power-of-2 texture atlases. On Windows DirectX 11, managed atlases can
+	// grow to 8192x8192 (256 MB each) and never shrink; unmanaged textures
+	// allocate exact bounds and release immediately on Deallocate.
+	unmanagedImageMinSide = 128
+	imageKeyRingSize      = 64
 	imageKeyMinBytes    = 256
 	imageKeySampleBytes = 16
 )
@@ -258,7 +264,13 @@ func (c *imageCache) put(key uint64, src image.Image, px int) *ebiten.Image {
 	if img := c.entries[key]; img != nil {
 		return img
 	}
-	img := ebiten.NewImageFromImage(src)
+	b := src.Bounds()
+	var img *ebiten.Image
+	if b.Dx() >= unmanagedImageMinSide || b.Dy() >= unmanagedImageMinSide {
+		img = ebiten.NewImageFromImageWithOptions(src, &ebiten.NewImageFromImageOptions{Unmanaged: true})
+	} else {
+		img = ebiten.NewImageFromImage(src)
+	}
 	if c.entries == nil {
 		c.entries = make(map[uint64]*ebiten.Image)
 		c.sizes = make(map[uint64]int)
@@ -294,6 +306,18 @@ func imageBytesKey(op *layout.DisplayOp) uint64 {
 	}
 
 	return h
+}
+
+// newReplaySurface allocates an offscreen render target for chunks or layers.
+// Larger targets (>= unmanagedImageMinSide on either axis) stay unmanaged so
+// Ebitengine does not grow managed 4096x4096 / 8192x8192 destination atlases
+// on Windows DirectX 11 and releases GPU memory immediately on Deallocate.
+func newReplaySurface(w, h int) *ebiten.Image {
+	if w >= unmanagedImageMinSide || h >= unmanagedImageMinSide {
+		return ebiten.NewImageWithOptions(image.Rect(0, 0, w, h), &ebiten.NewImageOptions{Unmanaged: true})
+	}
+
+	return ebiten.NewImage(w, h)
 }
 
 // geomTransCol is the GeoM column holding translation.

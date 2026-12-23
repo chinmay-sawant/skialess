@@ -406,7 +406,7 @@ func (store *layerStore) getLocked(cand layerCandidate, keep map[layerKey]bool,
 		delete(store.entries, cand.key)
 	}
 
-	img := ebiten.NewImage(cand.box.Dx(), cand.box.Dy())
+	img := newReplaySurface(cand.box.Dx(), cand.box.Dy())
 	store.bake(renderer, d, img, cand)
 
 	layer := &Layer{
