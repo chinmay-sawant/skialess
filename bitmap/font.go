@@ -3,6 +3,9 @@ package bitmap
 import (
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
+	"golang.org/x/image/math/fixed"
+	"image"
 )
 
 type fontDataKey struct {
@@ -68,9 +71,9 @@ func (c *faceCache) face(data []byte, size float64) font.Face {
 		return nil
 	}
 
-	c.faces[key] = face
+	c.faces[key] = questionFace{Face: face, font: parsed}
 
-	return face
+	return c.faces[key]
 }
 
 func (c *faceCache) close() {
@@ -82,4 +85,40 @@ func (c *faceCache) close() {
 			_ = face.Close()
 		}
 	}
+}
+
+// questionFace draws '?' for a character above Latin-1 that the font lacks.
+// Layout measures it that way and the PDF writer paints the same.
+type questionFace struct {
+	font.Face
+	font *sfnt.Font
+}
+
+func (f questionFace) stand(r rune) rune {
+	if r <= 0xFF {
+		return r
+	}
+
+	var buf sfnt.Buffer
+	if index, err := f.font.GlyphIndex(&buf, r); err == nil && index == 0 {
+		return '?'
+	}
+
+	return r
+}
+
+func (f questionFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle, image.Image, image.Point, fixed.Int26_6, bool) {
+	return f.Face.Glyph(dot, f.stand(r))
+}
+
+func (f questionFace) GlyphBounds(r rune) (fixed.Rectangle26_6, fixed.Int26_6, bool) {
+	return f.Face.GlyphBounds(f.stand(r))
+}
+
+func (f questionFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) {
+	return f.Face.GlyphAdvance(f.stand(r))
+}
+
+func (f questionFace) Kern(left, right rune) fixed.Int26_6 {
+	return f.Face.Kern(f.stand(left), f.stand(right))
 }

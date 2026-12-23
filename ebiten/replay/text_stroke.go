@@ -26,7 +26,18 @@ const (
 // textContent is the run as the painters draw it: shaped, which puts Hebrew
 // and Arabic in visual order, then text-transform.
 func textContent(op *layout.DisplayOp) string {
-	return layout.DisplayTransformText(op.ShapedText(), op.TextTransformValue())
+	content := layout.DisplayTransformText(op.ShapedText(), op.TextTransformValue())
+	if op.Font == nil {
+		return content
+	}
+	// Layout measures a character above Latin-1 that the font lacks as '?',
+	// so draw that, as the bitmap and PDF painters do.
+	return strings.Map(func(r rune) rune {
+		if r > 0xFF && op.Font.GlyphID(r) == 0 {
+			return '?'
+		}
+		return r
+	}, content)
 }
 
 // runSpacing is the extra advances of a run, in pixels.
