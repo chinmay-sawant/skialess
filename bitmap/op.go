@@ -44,7 +44,8 @@ func paintOp(img *image.NRGBA, op *layout.DisplayOp, faces *faceCache) error {
 	}
 	switch op.Kind {
 	case layout.DisplayOpFillRect, layout.DisplayOpStrokeRect, layout.DisplayOpLine:
-		paintShape(img, op)
+		snapped := masking.SnapStroke(op, pxPerPt)
+		paintShape(img, &snapped)
 	case layout.DisplayOpPath:
 		paintPath(img, op)
 	case layout.DisplayOpGridRun:
@@ -53,6 +54,7 @@ func paintOp(img *image.NRGBA, op *layout.DisplayOp, faces *faceCache) error {
 		}
 		for i := range op.Grid.Segs {
 			line := masking.GridLine(op, i)
+			line = masking.SnapStroke(&line, pxPerPt)
 			paintShape(img, &line)
 		}
 	case layout.DisplayOpImage:
