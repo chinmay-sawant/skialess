@@ -32,6 +32,8 @@ github.com/chinmay-sawant/blinkless v0.2.0 h1:dt7TbZv+ZBqDLGk9HXCp8XDYcrHaYb9lId
 github.com/chinmay-sawant/blinkless v0.2.0/go.mod h1:k425oHlIBLMPCXySB9DR1ECkM6MyHZNvmdvocGGNF5c=
 github.com/chinmay-sawant/blinkless v0.2.2-0.20261223064524-9a20305e5a16 h1:BlFTtK8j2JK7gGmiHR7GtOMUV3DUp4buRDwLT2byOBU=
 github.com/chinmay-sawant/blinkless v0.2.2-0.20261223064524-9a20305e5a16/go.mod h1:gdsizt01elwGaucZrwF8Zj/kTCzD0zGikYIYnhVpVQY=
+github.com/chinmay-sawant/blinkless v0.2.2-0.20261223092424-24eec2a56471 h1:KB0PKfqeZwtY3ouWd6NiiYByh+OXEQ/DPhBgU2WmtGk=
+github.com/chinmay-sawant/blinkless v0.2.2-0.20261223092424-24eec2a56471/go.mod h1:gdsizt01elwGaucZrwF8Zj/kTCzD0zGikYIYnhVpVQY=
 github.com/chinmay-sawant/skialess v0.1.0 h1:k4PGKyYZ7DeSIvMz3Jy4E0AdDbBJQ1QwzGXTK6cytCs=
 github.com/chinmay-sawant/skialess v0.1.0/go.mod h1:stlMH1RelN874luhOBQcROssN6jhic1JtgoCga6efmo=
 github.com/ebitengine/gomobile v0.0.0-20260820040257-d11f821a26a6 h1:Tnc3YtzxhgsvNdNrER9wWkGJbyjOwyUuzjUY5rZK72k=

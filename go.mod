@@ -3,7 +3,7 @@ module github.com/chinmay-sawant/skialess
 go 1.26.12
 
 require (
-	github.com/chinmay-sawant/blinkless v0.2.2-0.20261223090506-7d6f7b305cdd
+	github.com/chinmay-sawant/blinkless v0.2.2-0.20261223092424-24eec2a56471
 	golang.org/x/image v0.49.0
 	golang.org/x/text v0.45.0
 )

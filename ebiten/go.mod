@@ -3,7 +3,7 @@ module github.com/chinmay-sawant/skialess/ebiten
 go 1.26.12
 
 require (
-	github.com/chinmay-sawant/blinkless v0.2.2-0.20261223090506-7d6f7b305cdd
+	github.com/chinmay-sawant/blinkless v0.2.2-0.20261223092424-24eec2a56471
 	github.com/chinmay-sawant/skialess v0.1.0
 	github.com/hajimehoshi/ebiten/v2 v2.10.6
 	golang.org/x/image v0.49.0
