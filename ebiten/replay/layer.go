@@ -709,6 +709,7 @@ func (f *layerFrame) reset() {
 // once at the position its first owned op occupies. dst is clipped by Ebiten,
 // so a tile repaint automatically clips the layer to its tile.
 func (renderer *Renderer) DrawVisibleUnfixedZLayers(dst *ebiten.Image, d *layout.Display, dx, dy float64, z int) {
+	renderer.prepareAutospace(d)
 	if dst == nil || d == nil {
 		return
 	}
@@ -748,6 +749,7 @@ func (renderer *Renderer) DrawVisibleUnfixedZLayers(dst *ebiten.Image, d *layout
 // the part of dst that rect covers, skips layer-owned operations, and
 // composites each layer once, clipped to dst.
 func (renderer *Renderer) DrawRectUnfixedZLayers(dst *ebiten.Image, d *layout.Display, rect image.Rectangle, z int) {
+	renderer.prepareAutospace(d)
 	if dst == nil || d == nil {
 		return
 	}
@@ -800,6 +802,7 @@ func (renderer *Renderer) DrawRectUnfixedZLayers(dst *ebiten.Image, d *layout.Di
 // A page with no active layers takes the ordinary replay, so the background is
 // also the complete frame.
 func (renderer *Renderer) DrawVisibleUnfixedZBackground(dst *ebiten.Image, d *layout.Display, dx, dy float64, z int) {
+	renderer.prepareAutospace(d)
 	if dst == nil || d == nil {
 		return
 	}
@@ -878,6 +881,7 @@ func (renderer *Renderer) drawGroupedLayers(dst *ebiten.Image, d *layout.Display
 // The caller must already have blitted the background DrawVisibleUnfixedZBackground
 // produced, at the same dx and dy.
 func (renderer *Renderer) DrawLayers(dst *ebiten.Image, d *layout.Display, dx, dy float64) {
+	renderer.prepareAutospace(d)
 	if dst == nil || d == nil {
 		return
 	}

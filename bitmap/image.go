@@ -46,6 +46,11 @@ func paintImage(dst *image.NRGBA, op *layout.DisplayOp) error {
 		opts = &xdraw.Options{SrcMask: image.NewUniform(color.Alpha{A: maskAlpha})}
 	}
 
+	if projection, ok := op.ProjectiveTransformValue(); ok {
+		paintProjectedImage(dst, op, src, b, float64(maskAlpha)/channelMax, projection)
+		return nil
+	}
+
 	m := op.Transform()
 	if !op.XformSet {
 		m.A, m.B, m.C, m.D, m.E, m.F = 1, 0, 0, 1, 0, 0

@@ -34,6 +34,8 @@ github.com/chinmay-sawant/blinkless v0.2.0 h1:dt7TbZv+ZBqDLGk9HXCp8XDYcrHaYb9lId
 github.com/chinmay-sawant/blinkless v0.2.0/go.mod h1:k425oHlIBLMPCXySB9DR1ECkM6MyHZNvmdvocGGNF5c=
 github.com/chinmay-sawant/blinkless v0.2.2-0.20261223064524-9a20305e5a16 h1:BlFTtK8j2JK7gGmiHR7GtOMUV3DUp4buRDwLT2byOBU=
 github.com/chinmay-sawant/blinkless v0.2.2-0.20261223064524-9a20305e5a16/go.mod h1:gdsizt01elwGaucZrwF8Zj/kTCzD0zGikYIYnhVpVQY=
+github.com/chinmay-sawant/blinkless v0.2.2-0.20261223090506-7d6f7b305cdd h1:7C+73buwT4Ge5izpKnlV574WpZY4ONbUTCrrg7MpxaI=
+github.com/chinmay-sawant/blinkless v0.2.2-0.20261223090506-7d6f7b305cdd/go.mod h1:gdsizt01elwGaucZrwF8Zj/kTCzD0zGikYIYnhVpVQY=
 github.com/go-fonts/latin-modern v0.3.3 h1:g2xNgI8yzdNzIVm+qvbMryB6yGPe0pSMss8QT3QwlJ0=
 github.com/go-fonts/latin-modern v0.3.3/go.mod h1:tHaiWDGze4EPB0Go4cLT5M3QzRY3peya09Z/8KSCrpY=
 github.com/go-text/typesetting v0.3.5 h1:XZPUooClHY0Vf/rFyUyuPRNEkawARaFzLMQcXLSEyPk=

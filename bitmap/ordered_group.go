@@ -62,21 +62,17 @@ func paintGroup(ctx context.Context, dst *image.NRGBA, group *layout.DisplayGrou
 				continue
 			}
 		}
-		// filter: the blur and saturate functions. The blur spreads past the
-		// ops, so the layer grows by its radius.
-		filter, filtered := backdrop.Parse(item.group.Filter)
-		if filtered {
-			filter.RefractionPx = 0
-			if item.group.Mask == nil {
-				bufRect = bufRect.Inset(-int(math.Ceil(filter.BlurPx))).Intersect(dst.Bounds())
-			}
+		// filter: a blur or shadow spreads past the ops, so the layer grows.
+		steps, filtered := parseFilterSteps(item.group.Filter)
+		if filtered && item.group.Mask == nil {
+			bufRect = bufRect.Inset(-filterSpread(steps)).Intersect(dst.Bounds())
 		}
 		buffer := image.NewNRGBA(bufRect)
 		if err := paintGroup(ctx, buffer, item.group, items, areas, radii, faces); err != nil {
 			return err
 		}
 		if filtered {
-			applyBackdropFilter(buffer, bufRect, 0, filter)
+			applyFilterSteps(buffer, steps)
 		}
 		if item.group.Mask != nil {
 			area := areas[item.group]
@@ -108,6 +104,10 @@ func groupOpBounds(
 			box, ok = areas[item.group]
 		case item.group != nil:
 			box, ok = groupOpBounds(item.group, items, areas)
+			// A child's blur or shadow lands outside its ops.
+			if steps, filtered := parseFilterSteps(item.group.Filter); filtered && !box.Empty() {
+				box = box.Inset(-filterSpread(steps))
+			}
 		case item.op != nil:
 			box, ok = bitmapOpBounds(item.op)
 		default:
@@ -122,6 +122,10 @@ func groupOpBounds(
 }
 
 func bitmapOpBounds(op *layout.DisplayOp) (image.Rectangle, bool) {
+	// A projected image lands away from its rectangle.
+	if _, ok := op.ProjectiveTransformValue(); ok && op.Kind == layout.DisplayOpImage {
+		return image.Rectangle{}, false
+	}
 	switch op.Kind {
 	case layout.DisplayOpNoop, layout.DisplayOpLinkURI:
 		return image.Rectangle{}, true

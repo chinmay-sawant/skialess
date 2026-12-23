@@ -18,6 +18,7 @@ import (
 // the offset: the engine placed it against the viewport. Blend and isolation
 // groups composite once through the paint plan.
 func (renderer *Renderer) Draw(dst *ebiten.Image, display *layout.Display, dx, dy float64) {
+	renderer.prepareAutospace(display)
 	renderer.paintDisplay(dst, display, func(*layout.DisplayOp) (float64, float64, bool) {
 		return dx, dy, true
 	})
@@ -27,6 +28,7 @@ func (renderer *Renderer) Draw(dst *ebiten.Image, display *layout.Display, dx, d
 // caller that paints a scrolled buffer draws the fixed ops separately, after
 // the buffer, so they stay at the viewport.
 func (renderer *Renderer) DrawUnfixed(dst *ebiten.Image, display *layout.Display, dx, dy float64) {
+	renderer.prepareAutospace(display)
 	renderer.paintDisplay(dst, display, func(op *layout.DisplayOp) (float64, float64, bool) {
 		return dx, dy, !op.Fixed
 	})
@@ -34,6 +36,7 @@ func (renderer *Renderer) DrawUnfixed(dst *ebiten.Image, display *layout.Display
 
 // DrawFixed replays only the viewport-fixed operations, untranslated.
 func (renderer *Renderer) DrawFixed(dst *ebiten.Image, display *layout.Display) {
+	renderer.prepareAutospace(display)
 	renderer.paintDisplay(dst, display, func(op *layout.DisplayOp) (float64, float64, bool) {
 		return 0, 0, op.Fixed
 	})
@@ -290,6 +293,10 @@ func (renderer *Renderer) drawOpAt(dst *ebiten.Image, op *layout.DisplayOp, dx, 
 		return
 	}
 
+	if gap, ok := renderer.autospace[op]; ok {
+		op = masking.ShiftLeading(op, gap)
+	}
+
 	// Every kind is scissored to the overflow box layout recorded for it, as
 	// the bitmap painter does.
 	dst, paint := scissorOverflow(dst, op, dx, dy)
@@ -382,6 +389,7 @@ func (renderer *Renderer) DrawVisible(dst *ebiten.Image, display *layout.Display
 // whose z-index is at least pinZ are drawn at pinDx, pinDy instead of the
 // scroll translation, so they stay at the viewport without a redraw.
 func (renderer *Renderer) DrawVisiblePinned(dst *ebiten.Image, display *layout.Display, dx, dy float64, pinZ int, pinDx, pinDy float64) {
+	renderer.prepareAutospace(display)
 	if dst == nil || display == nil {
 		return
 	}

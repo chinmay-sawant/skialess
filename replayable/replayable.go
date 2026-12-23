@@ -35,6 +35,11 @@ func Replayable(display *layout.Display) bool {
 // background tile crop, a projected quad, a blend mode on anything but an
 // image, and a rounded border with only some sides.
 func needsBitmap(op *layout.DisplayOp) bool {
+	// Only the bitmap painter maps an image through a perspective projection.
+	if _, ok := op.ProjectiveTransformValue(); ok && op.Kind == layout.DisplayOpImage {
+		return true
+	}
+
 	if op.BgFixedValue() != nil {
 		return true
 	}

@@ -23,6 +23,7 @@ import (
 // the tile buckets built once at plan build instead of scanning the whole
 // plan per tile, and the rect paints once across the tiles it covers.
 func (renderer *Renderer) DrawRect(dst *ebiten.Image, display *layout.Display, rect image.Rectangle, dx, dy float64) {
+	renderer.prepareAutospace(display)
 	renderer.DrawRects(dst, display, []image.Rectangle{rect}, dx, dy)
 }
 
@@ -33,6 +34,7 @@ func (renderer *Renderer) DrawRect(dst *ebiten.Image, display *layout.Display, r
 // a full one. Candidates come from the tile broadphase built once at plan
 // build; the precise ink check still uses opTouches per rect.
 func (renderer *Renderer) DrawRects(dst *ebiten.Image, display *layout.Display, rects []image.Rectangle, dx, dy float64) {
+	renderer.prepareAutospace(display)
 	if display == nil || dst == nil || len(rects) == 0 {
 		return
 	}

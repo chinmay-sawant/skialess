@@ -11,11 +11,14 @@ import (
 // is ready to draw. Use it only on the owning Ebiten loop, including Close.
 // Different renderers do not evict each other's images or display plans.
 type Renderer struct {
-	rasters  rasterCache
-	corners  cornerCache
-	fonts    textCache
-	images   imageCache
-	textRuns textRasterCache
+	// autospace is the text-autospace gap of each text op of the display
+	// being drawn (autospace.go).
+	autospace map[*layout.DisplayOp]float64
+	rasters   rasterCache
+	corners   cornerCache
+	fonts     textCache
+	images    imageCache
+	textRuns  textRasterCache
 	// gradText holds composed gradient text runs and their scratch images.
 	gradText gradientTextCache
 	chunks   chunkStore
@@ -272,12 +275,14 @@ func (store *layerStore) warmIdle(n int) {
 }
 
 func (renderer *Renderer) DrawUnfixedZ(dst *ebiten.Image, d *layout.Display, z int) {
+	renderer.prepareAutospace(d)
 	renderer.paintChunked(dst, d, func(op *layout.DisplayOp) (float64, float64, bool) {
 		return 0, 0, scrollContentOp(op, z)
 	})
 }
 
 func (renderer *Renderer) DrawRectUnfixedZ(dst *ebiten.Image, d *layout.Display, rect image.Rectangle, z int) {
+	renderer.prepareAutospace(d)
 	if dst == nil || d == nil {
 		return
 	}
@@ -299,10 +304,12 @@ func (renderer *Renderer) DrawRectUnfixedZ(dst *ebiten.Image, d *layout.Display,
 }
 
 func (renderer *Renderer) DrawVisibleUnfixedZ(dst *ebiten.Image, d *layout.Display, dx, dy float64, z int) {
+	renderer.prepareAutospace(d)
 	renderer.visitVisibleZ(dst, d, dx, dy, z, false)
 }
 
 func (renderer *Renderer) DrawPinnedZ(dst *ebiten.Image, d *layout.Display, z int, dx, dy float64) {
+	renderer.prepareAutospace(d)
 	renderer.visitVisibleZ(dst, d, dx, dy, z, true)
 }
 

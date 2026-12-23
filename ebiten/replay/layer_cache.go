@@ -87,6 +87,7 @@ type layerStore struct {
 // appeared, changed alpha or mode, or disappeared. The paint walk that follows
 // skips the returned frame's owned operations and composites each layer once.
 func (renderer *Renderer) BeginLayers(d *layout.Display, gen uint64, specs []LayerSpec) []image.Rectangle {
+	renderer.prepareAutospace(d)
 	return renderer.beginLayers(d, gen, specs, false, 0)
 }
 
@@ -95,6 +96,7 @@ func (renderer *Renderer) BeginLayers(d *layout.Display, gen uint64, specs []Lay
 // base or animated box overlaps a later non-fixed, non-pinned operation stays
 // direct so z-order is never inverted.
 func (renderer *Renderer) BeginViewportLayers(d *layout.Display, gen uint64, specs []LayerSpec, pinZ int) []image.Rectangle {
+	renderer.prepareAutospace(d)
 	return renderer.beginLayers(d, gen, specs, true, pinZ)
 }
 

@@ -183,3 +183,28 @@ func LeadingAutospaceGap(prev, cur *layout.DisplayOp) float64 {
 
 	return AutospaceGapBetween(last, first, gap)
 }
+
+// WithLeadingAutospace returns op moved right by its LeadingAutospaceGap after
+// prev, the text op painted before it. The shift keeps the right edge, so the
+// width shrinks by the gap. It returns op itself when there is no gap.
+func WithLeadingAutospace(prev, op *layout.DisplayOp) *layout.DisplayOp {
+	if op.Kind != layout.DisplayOpText {
+		return op
+	}
+
+	gap := LeadingAutospaceGap(prev, op)
+	if gap == 0 {
+		return op
+	}
+
+	return ShiftLeading(op, gap)
+}
+
+// ShiftLeading returns a copy of op with its left edge moved right by gap.
+func ShiftLeading(op *layout.DisplayOp, gap float64) *layout.DisplayOp {
+	shifted := *op
+	shifted.X += gap
+	shifted.W -= gap
+
+	return &shifted
+}
