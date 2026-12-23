@@ -71,6 +71,10 @@ func paintImage(dst *image.NRGBA, op *layout.DisplayOp) error {
 		if dr.Intersect(dst.Bounds()).Empty() {
 			return nil
 		}
+		if radii, ok := masking.FillRadii(op); ok && radii != ([4]float64{}) {
+			paintRoundedImage(dst, dr, src, b, op, radii, opts)
+			return nil
+		}
 		if mode := op.BlendModeName(); !masking.BlendNormal(mode) {
 			paintBlendedImage(dst, dr, src, b, opts, mode)
 			return nil

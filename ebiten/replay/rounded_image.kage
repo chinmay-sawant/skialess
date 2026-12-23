@@ -1,0 +1,56 @@
+//kage:unit pixels
+package main
+
+// HalfSize is half the destination image box in pixels.
+var HalfSize vec2
+
+// Radii holds the four circular corner radii (TL, TR, BR, BL) in destination pixels.
+var Radii vec4
+
+// Alpha is the image opacity in 0..1.
+var Alpha float
+
+// Linear selects bilinear sampling when >= 0.5, nearest otherwise.
+var Linear float
+
+func sampleSrc(pos vec2) vec4 {
+	if Linear < 0.5 {
+		return imageSrc0At(pos)
+	}
+	origin := imageSrc0Origin()
+	size := imageSrc0Size()
+	lo := origin + vec2(0.5, 0.5)
+	hi := origin + size - vec2(0.5, 0.5)
+	p := clamp(pos-vec2(0.5, 0.5), lo-vec2(0.5, 0.5), hi-vec2(0.5, 0.5))
+	f := fract(p)
+	p0 := clamp(floor(p)+vec2(0.5, 0.5), lo, hi)
+	p1 := clamp(p0+vec2(1.0, 1.0), lo, hi)
+	c00 := imageSrc0At(vec2(p0.x, p0.y))
+	c10 := imageSrc0At(vec2(p1.x, p0.y))
+	c01 := imageSrc0At(vec2(p0.x, p1.y))
+	c11 := imageSrc0At(vec2(p1.x, p1.y))
+	return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y)
+}
+
+func Fragment(dstPos vec4, srcPos vec2, col vec4, custom vec4) vec4 {
+	p := custom.xy - HalfSize
+	r := Radii.x
+	if p.x >= 0.0 && p.y < 0.0 {
+		r = Radii.y
+	} else if p.x >= 0.0 && p.y >= 0.0 {
+		r = Radii.z
+	} else if p.x < 0.0 && p.y >= 0.0 {
+		r = Radii.w
+	}
+	r = min(r, min(HalfSize.x, HalfSize.y))
+
+	q := abs(p) - HalfSize + vec2(r, r)
+	d := min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0, 0.0))) - r
+
+	cov := 1.0 - smoothstep(-0.5, 0.5, d)
+	if cov <= 0.001 {
+		discard()
+	}
+
+	return sampleSrc(srcPos) * (cov * Alpha)
+}

@@ -4,7 +4,6 @@ import (
 	"github.com/chinmay-sawant/blinkless/layout"
 	"github.com/chinmay-sawant/skialess/masking"
 	"github.com/hajimehoshi/ebiten/v2"
-	"hash/fnv"
 	"image"
 	"math"
 	"strings"
@@ -35,18 +34,26 @@ func (renderer *Renderer) drawImage(dst *ebiten.Image, op *layout.DisplayOp, dx,
 		dst = clipped
 	}
 
+	alpha := masking.ImageAlpha(op)
+	radii, hasCircular := masking.FillRadii(op)
+	hasRounded := hasCircular && radii != ([4]float64{})
+
 	options := &ebiten.DrawImageOptions{
 		GeoM:   imageGeom(op, dx, dy, bounds.Dx(), bounds.Dy()),
 		Filter: imageFilter(op),
 	}
 
-	if alpha := masking.ImageAlpha(op); alpha < 1 {
+	if alpha < 1 {
 		options.ColorScale.ScaleAlpha(float32(alpha))
 	}
 
 	if mode := op.BlendModeName(); !normalMode(mode) {
-		drawBlendedImage(dst, src, options, bounds.Dx(), bounds.Dy(), mode)
+		drawBlendedImage(dst, src, op, radii, hasRounded, alpha, options, bounds.Dx(), bounds.Dy(), mode)
 
+		return
+	}
+
+	if hasRounded && drawRoundedImage(dst, src, op, radii, options.GeoM, options.Filter, alpha) {
 		return
 	}
 
@@ -58,7 +65,16 @@ func (renderer *Renderer) drawImage(dst *ebiten.Image, op *layout.DisplayOp, dx,
 // with the CSS separable blend shader. Rasterizing first lets scaled or
 // rotated background images (such as 1 px linear gradients) blend pixel-for-
 // pixel against dst through compositeLayer.
-func drawBlendedImage(dst, src *ebiten.Image, options *ebiten.DrawImageOptions, w, h int, mode string) {
+func drawBlendedImage(
+	dst, src *ebiten.Image,
+	op *layout.DisplayOp,
+	radii [4]float64,
+	hasRounded bool,
+	alpha float64,
+	options *ebiten.DrawImageOptions,
+	w, h int,
+	mode string,
+) {
 	if dst == nil || src == nil || w <= 0 || h <= 0 {
 		return
 	}
@@ -73,7 +89,9 @@ func drawBlendedImage(dst, src *ebiten.Image, options *ebiten.DrawImageOptions, 
 
 	layerOpts := *options
 	layerOpts.GeoM.Translate(-float64(destRect.Min.X), -float64(destRect.Min.Y))
-	layer.DrawImage(src, &layerOpts)
+	if !hasRounded || !drawRoundedImage(layer, src, op, radii, layerOpts.GeoM, layerOpts.Filter, alpha) {
+		layer.DrawImage(src, &layerOpts)
+	}
 
 	compositeLayer(dst, layer, destRect.Min, mode)
 }
@@ -261,23 +279,21 @@ func (c *imageCache) put(key uint64, src image.Image, px int) *ebiten.Image {
 	return img
 }
 
-// imageBytesKey identifies one encoded payload with FNV-1a. The IsJPEG flag is
-// folded in so identical bytes tagged two ways never share an entry.
+// imageBytesKey identifies one encoded payload with its precomputed FNV-1a
+// digest. The IsJPEG flag is folded in so identical bytes tagged two ways never
+// share an entry.
 func imageBytesKey(op *layout.DisplayOp) uint64 {
 	if op == nil {
 		return 0
 	}
 
-	data, _, _ := op.ImageBytes()
-
-	hash := fnv.New64a()
+	h := op.ImageDigest()
 	if op.IsJPEG {
-		_, _ = hash.Write([]byte{1})
+		const jpegTag = 0x9e3779b97f4a7c15
+		h ^= jpegTag
 	}
 
-	_, _ = hash.Write(data)
-
-	return hash.Sum64()
+	return h
 }
 
 // geomTransCol is the GeoM column holding translation.
