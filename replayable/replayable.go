@@ -31,12 +31,39 @@ func Replayable(display *layout.Display) bool {
 	return true
 }
 
+// needsBitmap reports an op feature only the bitmap painter draws: a fixed
+// background tile crop, a projected quad, a blend mode on anything but an
+// image, and a rounded border with only some sides.
+func needsBitmap(op *layout.DisplayOp) bool {
+	if op.BgFixedValue() != nil {
+		return true
+	}
+
+	if op.Kind != layout.DisplayOpImage && !masking.BlendNormal(op.BlendModeName()) {
+		return true
+	}
+
+	if op.Kind == layout.DisplayOpFillRect || op.Kind == layout.DisplayOpStrokeRect {
+		if _, ok := op.PathValue(); ok {
+			return true
+		}
+	}
+
+	if op.Kind == layout.DisplayOpStrokeRect && op.StrokeMask != 0 {
+		rx, ry := masking.RadiiXY(op)
+
+		return rx != [4]float64{} || ry != [4]float64{}
+	}
+
+	return false
+}
+
 func replayableOp(op *layout.DisplayOp, ppp float64) bool {
 	if op.GroupBoundary() != 0 {
 		return replayableGroup(op)
 	}
 
-	if !replayableGroup(op) {
+	if !replayableGroup(op) || needsBitmap(op) {
 		return false
 	}
 

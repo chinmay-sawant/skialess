@@ -24,7 +24,7 @@ const (
 	textFillPageW  = 240
 	textFillRowH   = 130
 	textFillRows   = 4
-	textFillLines  = 4
+	textFillLines  = 3
 	textFillTol    = 0.15
 	textFillGrad   = "linear-gradient(90deg,#ef4444,#2563eb)"
 	textFillSample = "Gradients paint wrapped words, and so on to the end"

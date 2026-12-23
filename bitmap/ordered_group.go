@@ -62,9 +62,21 @@ func paintGroup(ctx context.Context, dst *image.NRGBA, group *layout.DisplayGrou
 				continue
 			}
 		}
+		// filter: the blur and saturate functions. The blur spreads past the
+		// ops, so the layer grows by its radius.
+		filter, filtered := backdrop.Parse(item.group.Filter)
+		if filtered {
+			filter.RefractionPx = 0
+			if item.group.Mask == nil {
+				bufRect = bufRect.Inset(-int(math.Ceil(filter.BlurPx))).Intersect(dst.Bounds())
+			}
+		}
 		buffer := image.NewNRGBA(bufRect)
 		if err := paintGroup(ctx, buffer, item.group, items, areas, radii, faces); err != nil {
 			return err
+		}
+		if filtered {
+			applyBackdropFilter(buffer, bufRect, 0, filter)
 		}
 		if item.group.Mask != nil {
 			area := areas[item.group]

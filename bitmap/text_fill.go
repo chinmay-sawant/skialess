@@ -49,6 +49,15 @@ func paintGradientText(dst *image.NRGBA, op *layout.DisplayOp, face font.Face, c
 		return true
 	}
 
+	if hasFill {
+		mask := image.NewNRGBA(rect)
+		paintTextFill(mask, op, face, content, x, y)
+		applyTextGradient(dst, mask, &fill, newTextTint(op), masking.TextUnderColor(op))
+	} else {
+		paintTextFill(dst, op, face, content, x, y)
+	}
+
+	// The outline paints over the fill.
 	if hasStroke {
 		mask := image.NewNRGBA(rect)
 		paintTextStrokeAt(mask, op, face, content, x, y, 1)
@@ -56,16 +65,6 @@ func paintGradientText(dst *image.NRGBA, op *layout.DisplayOp, face font.Face, c
 	} else {
 		paintTextStroke(dst, op, face, content, x, y)
 	}
-
-	if hasFill {
-		mask := image.NewNRGBA(rect)
-		paintTextFill(mask, op, face, content, x, y)
-		applyTextGradient(dst, mask, &fill, newTextTint(op), masking.TextUnderColor(op))
-
-		return true
-	}
-
-	paintTextFill(dst, op, face, content, x, y)
 
 	return true
 }

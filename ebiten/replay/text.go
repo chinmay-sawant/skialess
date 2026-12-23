@@ -9,7 +9,6 @@ import (
 	"golang.org/x/image/font/sfnt"
 	"image"
 	"math"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -34,7 +33,7 @@ func (renderer *Renderer) drawText(dst *ebiten.Image, op *layout.DisplayOp, dx, 
 		return
 	}
 
-	content := layout.DisplayTransformText(op.Text, op.TextTransformValue())
+	content := textContent(op)
 	x := op.X*pxPerPt + dx
 	y := op.Y*pxPerPt + dy - face.Metrics().HAscent
 
@@ -42,13 +41,8 @@ func (renderer *Renderer) drawText(dst *ebiten.Image, op *layout.DisplayOp, dx, 
 		return
 	}
 
-	renderer.drawTextStroke(dst, face, content, x, y, op)
-
-	if !strings.ContainsRune(content, '\t') && renderer.cachedTextRun(dst, op, face, content, x, y) {
-		return
-	}
-
-	renderer.drawTextRun(dst, face, content, x, y, op)
+	renderer.drawFlatText(dst, face, content, x, y, op)
+	renderer.drawTextStroke(dst, face, content, translateGeo(x, y), op)
 }
 
 // drawTextRun is the direct path. The engine stores X and Y as the baseline
@@ -56,65 +50,9 @@ func (renderer *Renderer) drawText(dst *ebiten.Image, op *layout.DisplayOp, dx, 
 // has already moved up by the face ascent. A letter-spaced run is drawn glyph
 // by glyph with the extra advance.
 func (renderer *Renderer) drawTextRun(dst *ebiten.Image, face *text.GoTextFace, content string, x, y float64, op *layout.DisplayOp) {
-	if strings.ContainsRune(content, '\t') {
-		renderer.drawTabbedTextRun(dst, face, content, x, y, op)
-
-		return
-	}
-
-	spacing, gap := op.LetterSpacing*pxPerPt, op.TextAutospaceGap()*pxPerPt
-	if spacing == 0 && gap == 0 {
-		renderer.drawRun(dst, content, face, x, y, op)
-
-		return
-	}
-
-	walkRun(face, content, spacing, gap, func(piece string, offset float64) {
+	walkPieces(face, content, op, func(piece string, offset float64) {
 		renderer.drawRun(dst, piece, face, x+offset, y, op)
 	})
-}
-
-func (renderer *Renderer) drawTabbedTextRun(dst *ebiten.Image, face *text.GoTextFace, content string, x, y float64, op *layout.DisplayOp) {
-	parts := strings.Split(content, "\t")
-	tabCount := len(parts) - 1
-	if tabCount <= 0 {
-		renderer.drawRun(dst, content, face, x, y, op)
-
-		return
-	}
-
-	widths := make([]float64, len(parts))
-	totalSegW := 0.0
-	for i, seg := range parts {
-		if seg != "" {
-			w, _ := text.Measure(seg, face, 0)
-			widths[i] = w
-			totalSegW += w
-		}
-	}
-
-	tabW := (op.W*pxPerPt - totalSegW) / float64(tabCount)
-	if tabW < 0 {
-		tabW = 0
-	}
-
-	spacing, gap := op.LetterSpacing*pxPerPt, op.TextAutospaceGap()*pxPerPt
-	pen := 0.0
-	for i, seg := range parts {
-		if seg != "" {
-			if spacing == 0 && gap == 0 {
-				renderer.drawRun(dst, seg, face, x+pen, y, op)
-			} else {
-				walkRun(face, seg, spacing, gap, func(piece string, offset float64) {
-					renderer.drawRun(dst, piece, face, x+pen+offset, y, op)
-				})
-			}
-			pen += widths[i]
-		}
-		if i < tabCount {
-			pen += tabW
-		}
-	}
 }
 
 // walkRun calls draw with each piece of a spaced run and its pen offset from
@@ -242,95 +180,6 @@ func (renderer *Renderer) drawRun(dst *ebiten.Image, content string, face *text.
 		text.Draw(dst, content, face, options)
 	}
 }
-
-// strokeRingPoints is how many offsets one ring of the outline uses.
-const strokeRingPoints = 12
-
-// strokeHalfWidthDivisor turns a stroke width into the radius of its centre ring.
-// wideStrokeRadius is the radius in pixels above which a smaller inner ring is
-// drawn too, and innerRingDivisor sets that inner ring to half the radius.
-const (
-	strokeHalfWidthDivisor = 2
-	wideStrokeRadius       = 1.5
-	innerRingDivisor       = 2
-)
-
-// drawTextStroke paints the -webkit-text-stroke outline under the fill. The
-// engine carries the stroke width and color on the op (Op.TextStroke). Ebiten
-// text cannot stroke a glyph path, so the run is drawn in the stroke color at
-// points around a circle of half the stroke width, and again on a smaller
-// ring for wide strokes. The fill is drawn after this, so only the half of
-// the stroke outside the glyph shows. A real stroke is centered on the glyph
-// edge and paints over the fill, so this outline is about half as heavy.
-func (renderer *Renderer) drawTextStroke(
-	dst *ebiten.Image, face *text.GoTextFace, content string, x, y float64, op *layout.DisplayOp,
-) {
-	renderer.drawTextStrokeAt(dst, face, content, x, y, op, op.TextStrokeAlpha())
-}
-
-// drawTextStrokeAt is drawTextStroke at the given outline alpha.
-func (renderer *Renderer) drawTextStrokeAt(
-	dst *ebiten.Image, face *text.GoTextFace, content string, x, y float64, op *layout.DisplayOp, alpha float64,
-) {
-	width, color, ok := op.TextStroke()
-	if !ok {
-		return
-	}
-
-	// The outline has its own alpha (stroke-color); the op's Alpha is the fill's.
-	// stroked is a copy of *op, so it keeps the element opacity.
-	stroked := *op
-	stroked.R, stroked.G, stroked.B = color[0], color[1], color[2]
-	stroked.Alpha = 1
-
-	radius := width * pxPerPt / strokeHalfWidthDivisor
-	rings := []float64{radius}
-
-	if radius > wideStrokeRadius {
-		rings = append(rings, radius/innerRingDivisor)
-	}
-
-	drawRings := func(target *ebiten.Image, ox, oy float64) {
-		for _, ring := range rings {
-			for step := range strokeRingPoints {
-				angle := 2 * math.Pi * float64(step) / strokeRingPoints
-				renderer.drawTextRun(target, face, content, ox+ring*math.Cos(angle), oy+ring*math.Sin(angle), &stroked)
-			}
-		}
-	}
-
-	if alpha >= 1 {
-		drawRings(dst, x, y)
-
-		return
-	}
-
-	// The outline is many shifted copies of the run. Drawn translucent they
-	// would stack and come out nearly opaque, so draw them opaque on a scratch
-	// layer and lay the layer down once at the outline's alpha.
-	pad := radius + op.Size*pxPerPt*strokeLayerPadScale
-	rect := image.Rect(
-		int(math.Floor(x-pad)), int(math.Floor(y-pad)),
-		int(math.Ceil(x+op.W*pxPerPt+pad)), int(math.Ceil(y+pad)),
-	).Intersect(dst.Bounds())
-
-	if rect.Empty() {
-		return
-	}
-
-	layer := renderer.gradText.scratch.get(rect.Dx(), rect.Dy())
-	defer renderer.gradText.scratch.put(layer)
-
-	drawRings(layer.view, x-float64(rect.Min.X), y-float64(rect.Min.Y))
-
-	opts := &ebiten.DrawImageOptions{GeoM: translateGeo(float64(rect.Min.X), float64(rect.Min.Y))}
-	opts.ColorScale.ScaleAlpha(float32(alpha))
-	dst.DrawImage(layer.view, opts)
-}
-
-// strokeLayerPadScale is how many font sizes of room the translucent outline
-// layer keeps above and below the baseline and past the run's ends.
-const strokeLayerPadScale = 1.5
 
 // textProjection preserves the engine's already projected baseline while
 // applying its remaining linear projection to the glyphs. Unlike a retained

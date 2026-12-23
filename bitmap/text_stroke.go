@@ -24,12 +24,11 @@ const (
 	innerRingDivisor       = 2
 )
 
-// paintTextStroke paints the -webkit-text-stroke outline under the fill by
-// drawing the run in the stroke color on a circle of half the stroke width,
-// and on a smaller ring for wide strokes. The caller draws the fill after, so
-// only the outer half of the stroke shows. A real stroke is centered on the
-// glyph edge and paints over the fill. A transparent fill hides nothing, so
-// there the inside of the glyph is cut out of the outline (hollowOutline).
+// paintTextStroke paints the -webkit-text-stroke outline over the fill: the
+// band of half the stroke width either side of the glyph edge. The run is
+// drawn on a circle of that radius (and a smaller one for wide strokes) and
+// the pixels every copy shares are cut out (hollowOutline). The caller draws
+// the fill first.
 func paintTextStroke(dst *image.NRGBA, op *layout.DisplayOp, face font.Face, content string, x, y float64) {
 	paintTextStrokeAt(dst, op, face, content, x, y, op.TextStrokeAlpha())
 }
@@ -54,13 +53,6 @@ func paintTextStrokeAt(
 	opacity *= strokeAlpha
 
 	radius := width * pxPerPt / strokeHalfWidthDivisor
-	hollow := transparentFill(op)
-
-	if opacity >= 1 && !hollow {
-		paintStrokeRings(dst, op, face, content, x, y, radius, rgb, channelMax)
-
-		return
-	}
 
 	// The outline is many shifted copies of the run. Drawn translucent they
 	// would stack and come out nearly opaque, so draw them opaque on a layer
@@ -77,9 +69,7 @@ func paintTextStrokeAt(
 	layer := image.NewNRGBA(bounds)
 	paintStrokeRings(layer, op, face, content, x, y, radius, rgb, channelMax)
 
-	if hollow {
-		hollowOutline(layer, op, face, content, x, y, radius)
-	}
+	hollowOutline(layer, op, face, content, x, y, radius)
 
 	mask := image.NewUniform(color.Alpha{A: channel(opacity)})
 	draw.DrawMask(dst, bounds, layer, bounds.Min, mask, image.Point{}, draw.Over)
@@ -88,14 +78,6 @@ func paintTextStrokeAt(
 // strokeLayerPadScale is how many font sizes of room the translucent outline
 // layer keeps above and below the baseline and past the run's ends.
 const strokeLayerPadScale = 1.5
-
-// transparentFill reports a run whose flat fill color paints nothing and has
-// no gradient or image to show instead.
-func transparentFill(op *layout.DisplayOp) bool {
-	_, image := op.TextFillImage()
-
-	return !image && op.Alpha > 0 && channel(op.Alpha) == 0
-}
 
 // hollowOutline cuts from layer the glyph area farther than radius inside the
 // edge: the pixels every ring offset of the run covers.

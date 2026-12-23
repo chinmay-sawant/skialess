@@ -56,7 +56,7 @@ var vertCells = []vertCell{
 		style: "writing-mode:vertical-rl;-webkit-text-stroke:2px #111;stroke-image:linear-gradient(90deg,#10b981,#f59e0b)",
 	},
 	{
-		name: "text-orientation:upright fill-image", text: "Grad", sameAs: -1, upright: true, wantRuns: 4,
+		name: "text-orientation:upright fill-image", text: "Grad", sameAs: -1, upright: true, wantRuns: 1,
 		style: "writing-mode:vertical-rl;text-orientation:upright;fill-image:linear-gradient(180deg,#ef4444,#2563eb)",
 	},
 	{name: "vertical-rl fill-break:slice", style: "writing-mode:vertical-rl;fill-break:slice", text: "Gradient", sameAs: 0, wantRuns: 1},

@@ -21,6 +21,28 @@ func paintShape(img *image.NRGBA, op *layout.DisplayOp) {
 	if bounds.Empty() {
 		return
 	}
+	if mode := op.BlendModeName(); !masking.BlendNormal(mode) && masking.BlendSeparable(mode) {
+		paintBlendedShape(img, op, bounds, mode)
+		return
+	}
+	paintShapeIn(img, op, bounds, c)
+}
+
+// paintBlendedShape paints op on its own layer and blends the layer onto img.
+func paintBlendedShape(img *image.NRGBA, op *layout.DisplayOp, bounds image.Rectangle, mode string) {
+	layer := image.NewNRGBA(bounds)
+	paintShapeIn(layer, op, bounds, opColor(op))
+
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			if s := layer.NRGBAAt(x, y); s.A != 0 {
+				img.SetNRGBA(x, y, blendPixel(img.NRGBAAt(x, y), s, mode))
+			}
+		}
+	}
+}
+
+func paintShapeIn(img *image.NRGBA, op *layout.DisplayOp, bounds image.Rectangle, c color.NRGBA) {
 	if op.Kind == layout.DisplayOpLine {
 		lx, ly, w, h, width := op.PaintLineGeometry()
 		line := newLineCoverage(lx, ly, w, h, max(width, 1/pxPerPt))
@@ -42,7 +64,7 @@ func paintShape(img *image.NRGBA, op *layout.DisplayOp) {
 		return
 	}
 	width := max(op.Width, 1/pxPerPt)
-	if op.StrokeMask != 0 {
+	if op.StrokeMask != 0 && rx == [4]float64{} && ry == [4]float64{} {
 		var sides [4]lineCoverage
 		lines := maskedStrokeLines(op, width, sides[:0])
 		if len(lines) == 0 {
@@ -60,6 +82,16 @@ func paintShape(img *image.NRGBA, op *layout.DisplayOp) {
 	}
 	half := width / halfDivisor
 	outerX, outerY, innerX, innerY := strokeRadii(rx, ry, half)
+	if op.StrokeMask != 0 {
+		// Rounded corners with only some sides: the part of the ring nearest
+		// a masked side, so each corner arc splits half way.
+		paintCoverage(img, op, bounds, func(x, y float64) bool {
+			return inRound(x-op.X+half, y-op.Y+half, op.W+width, op.H+width, outerX, outerY) &&
+				!inRound(x-op.X-half, y-op.Y-half, op.W-width, op.H-width, innerX, innerY) &&
+				op.StrokeMask&(1<<nearestSide(x-op.X, y-op.Y, op.W, op.H)) != 0
+		})
+		return
+	}
 	if !op.XformSet {
 		paintAxisStrokeRect(img, bounds, op.X, op.Y, op.W, op.H, width, half, outerX, outerY, innerX, innerY, c)
 		return
@@ -362,4 +394,16 @@ func shapeBounds(op *layout.DisplayOp) image.Rectangle {
 	}
 	return image.Rect(int(math.Floor(loX*pxPerPt)), int(math.Floor(loY*pxPerPt)),
 		int(math.Ceil(hiX*pxPerPt)), int(math.Ceil(hiY*pxPerPt)))
+}
+
+// nearestSide is the StrokeMask bit of the side of a w by h box closest to a
+// point: 0 top, 1 right, 2 bottom, 3 left.
+func nearestSide(x, y, w, h float64) int {
+	side, best := 0, y
+	for i, d := range [3]float64{w - x, h - y, x} {
+		if d < best {
+			side, best = i+1, d
+		}
+	}
+	return side
 }

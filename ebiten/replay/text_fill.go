@@ -127,6 +127,8 @@ func (renderer *Renderer) drawGradientRun(
 		return true
 	}
 
+	// Word spacing and tabs can push ink past the measured box.
+	ink.Max.X = max(ink.Max.X, int(math.Ceil(op.W*pxPerPt)))
 	run.local = ink.Inset(-pad)
 	renderer.paintGradientRun(dst, &run)
 
@@ -167,16 +169,6 @@ func deviceBox(local image.Rectangle, geom *ebiten.GeoM) image.Rectangle {
 // geom, which maps the text origin to target pixels. rect is the part of
 // target the run can touch.
 func (renderer *Renderer) composeGradientRun(target *ebiten.Image, rect image.Rectangle, run *gradientRun, geom ebiten.GeoM) {
-	flatStroke := func(dst *ebiten.Image, g ebiten.GeoM) {
-		if run.plain {
-			renderer.drawTextStroke(dst, run.face, run.content, g.Element(0, geomTransCol), g.Element(1, geomTransCol), run.op)
-
-			return
-		}
-
-		renderer.drawXformTextStroke(dst, run.face, run.content, g, run.op)
-	}
-
 	flatFill := func(dst *ebiten.Image, g ebiten.GeoM) {
 		if run.plain {
 			renderer.drawFlatText(dst, run.face, run.content, g.Element(0, geomTransCol), g.Element(1, geomTransCol), run.op)
@@ -187,38 +179,30 @@ func (renderer *Renderer) composeGradientRun(target *ebiten.Image, rect image.Re
 		renderer.drawXformTextSpaced(dst, run.content, run.face, g, run.op)
 	}
 
-	if run.stroke.ok {
-		// The color's alpha belongs to run.stroke.under, not to the mask.
-		maskStroke := func(dst *ebiten.Image, g ebiten.GeoM) {
-			if run.plain {
-				renderer.drawTextStrokeAt(dst, run.face, run.content, g.Element(0, geomTransCol), g.Element(1, geomTransCol), run.op, 1)
-
-				return
-			}
-
-			opaque := *run.op
-			opaque.Alpha = 1
-			renderer.drawXformTextStroke(dst, run.face, run.content, g, &opaque)
-		}
-
-		renderer.maskGradient(target, rect, &run.stroke, geom, maskStroke)
-	} else {
-		flatStroke(target, geom)
-	}
-
 	if run.fill.ok {
 		renderer.maskGradient(target, rect, &run.fill, geom, flatFill)
+	} else {
+		flatFill(target, geom)
+	}
+
+	// The outline paints over the fill.
+	if !run.stroke.ok {
+		renderer.drawTextStroke(target, run.face, run.content, geom, run.op)
 
 		return
 	}
 
-	flatFill(target, geom)
+	// The color's alpha belongs to run.stroke.under, not to the mask.
+	renderer.maskGradient(target, rect, &run.stroke, geom, func(mask *ebiten.Image, g ebiten.GeoM) {
+		opacity := masking.Channel(elementOpacity(run.op))
+		renderer.drawOutline(mask, run.face, run.content, g, run.op, color.NRGBA{R: 255, G: 255, B: 255, A: opacity})
+	})
 }
 
 // drawFlatText is the ordinary fill path: the raster cache, then the direct
 // run.
 func (renderer *Renderer) drawFlatText(dst *ebiten.Image, face *text.GoTextFace, content string, x, y float64, op *layout.DisplayOp) {
-	if !strings.ContainsRune(content, '\t') && renderer.cachedTextRun(dst, op, face, content, x, y) {
+	if !strings.ContainsRune(content, '\t') && layout.DisplayWordSpacing(op) == 0 && renderer.cachedTextRun(dst, op, face, content, x, y) {
 		return
 	}
 

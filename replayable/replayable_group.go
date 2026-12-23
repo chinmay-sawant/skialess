@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/chinmay-sawant/blinkless/layout"
+	"github.com/chinmay-sawant/skialess/backdrop"
 	"github.com/chinmay-sawant/skialess/masking"
 )
 
@@ -28,6 +29,12 @@ func replayableGroup(op *layout.DisplayOp) bool {
 		if depth >= maxGroupDepth || !separableMode(g.Mode) {
 			return false
 		}
+		// The replay layer draws blur only.
+		if filter, ok := backdrop.Parse(g.Filter); g.Filter != "" && g.Filter != "none" &&
+			(!ok || filter.Saturation != 1) {
+			return false
+		}
+
 		if g.Mask != nil && (op.Fixed || op.ZIndex != 0) {
 			return false
 		}

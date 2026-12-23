@@ -860,6 +860,12 @@ func sigTextFill(h uint64, op *layout.DisplayOp) uint64 {
 		h = mix64(h, imageBytesKey(&img))
 	}
 
+	if width, rgb, ok := op.TextStroke(); ok {
+		for _, v := range [5]float64{width, rgb[0], rgb[1], rgb[2], op.TextStrokeAlpha()} {
+			h = mixF(h, v)
+		}
+	}
+
 	// The color under the fill shows where the image is transparent.
 	h = mixF(h, op.TextFlatAlpha())
 

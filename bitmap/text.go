@@ -35,8 +35,8 @@ func paintText(dst *image.NRGBA, op *layout.DisplayOp, cache *faceCache) error {
 		return nil
 	}
 
-	paintTextStroke(dst, op, face, content, x, y)
 	paintTextFill(dst, op, face, content, x, y)
+	paintTextStroke(dst, op, face, content, x, y)
 
 	return nil
 }

@@ -280,6 +280,23 @@ func (renderer *Renderer) drawOpInLayer(dst *ebiten.Image, op *layout.DisplayOp,
 }
 
 func (renderer *Renderer) drawOpAt(dst *ebiten.Image, op *layout.DisplayOp, dx, dy float64) {
+	if op.Kind == layout.DisplayOpText && op.UprightText() {
+		// One op per glyph, standing upright.
+		column := &layout.Display{Ops: []layout.DisplayOp{*op}}
+		for _, glyph := range column.ExpandUprightText().Ops {
+			renderer.drawOpAt(dst, &glyph, dx, dy)
+		}
+
+		return
+	}
+
+	// Every kind is scissored to the overflow box layout recorded for it, as
+	// the bitmap painter does.
+	dst, paint := scissorOverflow(dst, op, dx, dy)
+	if !paint {
+		return
+	}
+
 	if renderer.tryBatchOp(dst, op, dx, dy) {
 		return
 	}
@@ -315,11 +332,7 @@ func (renderer *Renderer) drawOpAt(dst *ebiten.Image, op *layout.DisplayOp, dx, 
 	case layout.DisplayOpGridRun:
 		drawGrid(dst, op, dx, dy)
 	case layout.DisplayOpText, layout.DisplayOpBullet:
-		// Layout records the overflow box on a line that only partly overlaps
-		// it; text cannot shrink to fit, so the glyphs are scissored here.
-		if clipped, paint := scissorOverflow(dst, op, dx, dy); paint {
-			renderer.drawText(clipped, op, dx, dy)
-		}
+		renderer.drawText(dst, op, dx, dy)
 	}
 }
 

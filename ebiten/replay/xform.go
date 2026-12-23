@@ -353,7 +353,7 @@ func (renderer *Renderer) drawXformText(dst *ebiten.Image, op *layout.DisplayOp,
 		return
 	}
 
-	content := layout.DisplayTransformText(op.Text, op.TextTransformValue())
+	content := textContent(op)
 	geom := xformGeom(op, dx, dy)
 	if !op.XformSet {
 		// The run's map is the projection payload or a quarter-turn glyph
@@ -374,48 +374,16 @@ func (renderer *Renderer) drawXformText(dst *ebiten.Image, op *layout.DisplayOp,
 		return
 	}
 
-	renderer.drawXformTextStroke(dst, face, content, geom, op)
 	renderer.drawXformTextSpaced(dst, content, face, geom, op)
+	renderer.drawTextStroke(dst, face, content, geom, op)
 }
 
 func (renderer *Renderer) drawXformTextSpaced(dst *ebiten.Image, content string, face *text.GoTextFace, geom ebiten.GeoM, op *layout.DisplayOp) {
-	spacing, gap := op.LetterSpacing*pxPerPt, op.TextAutospaceGap()*pxPerPt
-	if spacing == 0 && gap == 0 {
-		renderer.drawXformRun(dst, content, face, geom, op)
-
-		return
-	}
-
-	walkRun(face, content, spacing, gap, func(piece string, offset float64) {
+	walkPieces(face, content, op, func(piece string, offset float64) {
 		at := geom
 		shiftLocal(&at, offset, 0)
 		renderer.drawXformRun(dst, piece, face, at, op)
 	})
-}
-
-func (renderer *Renderer) drawXformTextStroke(dst *ebiten.Image, face *text.GoTextFace, content string, geom ebiten.GeoM, op *layout.DisplayOp) {
-	width, clr, ok := op.TextStroke()
-	if !ok {
-		return
-	}
-
-	stroked := *op
-	stroked.R, stroked.G, stroked.B = clr[0], clr[1], clr[2]
-
-	radius := width * pxPerPt / strokeHalfWidthDivisor
-	rings := []float64{radius}
-	if radius > wideStrokeRadius {
-		rings = append(rings, radius/innerRingDivisor)
-	}
-
-	for _, ring := range rings {
-		for step := range strokeRingPoints {
-			angle := 2 * math.Pi * float64(step) / strokeRingPoints
-			at := geom
-			shiftLocal(&at, ring*math.Cos(angle), ring*math.Sin(angle))
-			renderer.drawXformTextSpaced(dst, content, face, at, &stroked)
-		}
-	}
 }
 
 // drawXformRun draws one string at the text origin of geom. Fake bold strikes
