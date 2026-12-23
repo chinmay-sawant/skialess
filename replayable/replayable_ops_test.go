@@ -18,20 +18,20 @@ func TestReplayableAcceptsRoundedStroke(t *testing.T) {
 	}
 }
 
-// A square masked stroke replays. A rounded one does not: the replay painter
-// draws its sides straight, and the bitmap painter keeps the corner arcs.
+// Both square and rounded masked strokes replay now that the GPU painter
+// traces rounded corner arcs on masked borders.
 func TestReplayableMaskedStroke(t *testing.T) {
 	t.Parallel()
 
-	for radius, want := range map[float64]bool{0: true, 4: false} {
+	for _, radius := range []float64{0, 4} {
 		display := &layout.Display{
 			Ops: []layout.DisplayOp{
 				{Kind: layout.DisplayOpStrokeRect, Radius: radius, StrokeMask: 1},
 			},
 		}
 
-		if Replayable(display) != want {
-			t.Fatalf("radius %v: replayable = %v, want %v", radius, !want, want)
+		if !Replayable(display) {
+			t.Fatalf("radius %v: masked stroke should replay", radius)
 		}
 	}
 }

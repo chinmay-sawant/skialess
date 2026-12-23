@@ -14,7 +14,7 @@ import (
 // unchanged.
 func SnapStroke(op *layout.DisplayOp, pxPerPt float64) layout.DisplayOp {
 	out := *op
-	if op.XformSet {
+	if op.XformSet && op.Transform() != layout.IdentityMatrix() {
 		return out
 	}
 

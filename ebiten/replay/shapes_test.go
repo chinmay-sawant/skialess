@@ -478,6 +478,39 @@ func TestStrokeGeometryMasked(t *testing.T) {
 	}
 }
 
+func TestStrokeGeometryRoundedMasked(t *testing.T) {
+	// Top border with rounded top corners (drawer-style): path must bend down
+	// into the top corner arcs rather than staying on a single horizontal line.
+	topOnly := &layout.DisplayOp{
+		Kind: layout.DisplayOpStrokeRect,
+		X:    0, Y: 0, W: 60, H: 40, Width: 2,
+		RadiusTopLeft: 12, RadiusTopRight: 12,
+		StrokeMask: strokeMaskTop,
+	}
+	path, _, ok := strokeGeometry(topOnly, 0, 0)
+	if !ok {
+		t.Fatal("rounded masked stroke rejected")
+	}
+	if path.Bounds().Dy() <= 0 {
+		t.Fatalf("top-only rounded masked bounds %v stayed flat, want corner arc curve", path.Bounds())
+	}
+
+	// Top+right+bottom with right corner radii (OTP last-slot style).
+	threeSides := &layout.DisplayOp{
+		Kind: layout.DisplayOpStrokeRect,
+		X:    0, Y: 0, W: 40, H: 40, Width: 1,
+		RadiusTopRight: 6, RadiusBottomRight: 6,
+		StrokeMask: strokeMaskTop | strokeMaskRight | strokeMaskBottom,
+	}
+	path3, _, ok := strokeGeometry(threeSides, 0, 0)
+	if !ok {
+		t.Fatal("three-side rounded masked stroke rejected")
+	}
+	if path3.Bounds().Dx() <= 0 || path3.Bounds().Dy() <= 0 {
+		t.Fatalf("three-side rounded masked bounds %v empty", path3.Bounds())
+	}
+}
+
 func TestStrokeGeometryUnknownMask(t *testing.T) {
 	op := &layout.DisplayOp{
 		Kind: layout.DisplayOpStrokeRect,
