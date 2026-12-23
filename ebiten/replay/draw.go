@@ -339,7 +339,21 @@ func (renderer *Renderer) drawOpAt(dst *ebiten.Image, op *layout.DisplayOp, dx, 
 	case layout.DisplayOpGridRun:
 		drawGrid(dst, op, dx, dy)
 	case layout.DisplayOpText, layout.DisplayOpBullet:
+		renderer.drawTextOrMarker(dst, op, dx, dy)
+	}
+}
+
+// drawTextOrMarker draws symbol list markers as shapes and the rest as text.
+func (renderer *Renderer) drawTextOrMarker(dst *ebiten.Image, op *layout.DisplayOp, dx, dy float64) {
+	shape, ok := op.MarkerShape()
+
+	switch {
+	case !ok:
 		renderer.drawText(dst, op, dx, dy)
+	case shape.Kind == layout.DisplayOpStrokeRect:
+		renderer.drawStrokeRect(dst, &shape, dx, dy)
+	default:
+		renderer.fillRect(dst, &shape, dx, dy)
 	}
 }
 

@@ -58,6 +58,12 @@ func paintOp(img *image.NRGBA, op *layout.DisplayOp, faces *faceCache) error {
 	case layout.DisplayOpImage:
 		return paintImage(img, op)
 	case layout.DisplayOpText, layout.DisplayOpBullet:
+		if shape, ok := op.MarkerShape(); ok {
+			paintShape(img, &shape)
+
+			return nil
+		}
+
 		return paintTextOp(img, op, faces)
 	}
 	return nil
