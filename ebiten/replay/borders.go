@@ -59,78 +59,139 @@ func (renderer *Renderer) strokeRectNineSlice(
 	if dst == nil || w <= 0 || h <= 0 || width <= 0 || clr.A == 0 {
 		return
 	}
-	if mask != 0 {
-		strokeMaskedSides(dst, x, y, w, h, width, mask, clr)
-		return
-	}
-
-	half := width / halfDiv
 	for i := range 4 {
 		if rx[i] <= 0 || ry[i] <= 0 {
 			rx[i], ry[i] = 0, 0
 		}
 	}
+	if mask != 0 && rx == [4]float32{} && ry == [4]float32{} {
+		strokeMaskedSides(dst, x, y, w, h, width, mask, clr)
+		return
+	}
+
+	activeMask := mask
+	if activeMask == 0 {
+		activeMask = strokeMaskAll
+	}
+	hasTop := activeMask&strokeMaskTop != 0
+	hasRight := activeMask&strokeMaskRight != 0
+	hasBottom := activeMask&strokeMaskBottom != 0
+	hasLeft := activeMask&strokeMaskLeft != 0
+
+	half := width / halfDiv
 
 	// Top straight edge.
-	topX0 := x + rx[0]
-	if rx[0] == 0 {
-		topX0 = x - half
+	if hasTop {
+		topX0 := x + rx[0]
+		if rx[0] == 0 {
+			topX0 = x
+			if hasLeft {
+				topX0 -= half
+			}
+		}
+		topX1 := x + w - rx[1]
+		if rx[1] == 0 {
+			topX1 = x + w
+			if hasRight {
+				topX1 += half
+			}
+		}
+		fillEdgeClipped(dst, topX0, y-half, topX1-topX0, width, clr)
 	}
-	topX1 := x + w - rx[1]
-	if rx[1] == 0 {
-		topX1 = x + w + half
-	}
-	fillEdgeClipped(dst, topX0, y-half, topX1-topX0, width, clr)
 
 	// Bottom straight edge.
-	botX0 := x + rx[3]
-	if rx[3] == 0 {
-		botX0 = x - half
+	if hasBottom {
+		botX0 := x + rx[3]
+		if rx[3] == 0 {
+			botX0 = x
+			if hasLeft {
+				botX0 -= half
+			}
+		}
+		botX1 := x + w - rx[2]
+		if rx[2] == 0 {
+			botX1 = x + w
+			if hasRight {
+				botX1 += half
+			}
+		}
+		fillEdgeClipped(dst, botX0, y+h-half, botX1-botX0, width, clr)
 	}
-	botX1 := x + w - rx[2]
-	if rx[2] == 0 {
-		botX1 = x + w + half
-	}
-	fillEdgeClipped(dst, botX0, y+h-half, botX1-botX0, width, clr)
 
 	// Right straight edge.
-	rightY0 := y + ry[1]
-	if ry[1] == 0 {
-		rightY0 = y + half
+	if hasRight {
+		rightY0 := y + ry[1]
+		if ry[1] == 0 {
+			rightY0 = y
+			if hasTop {
+				rightY0 += half
+			}
+		}
+		rightY1 := y + h - ry[2]
+		if ry[2] == 0 {
+			rightY1 = y + h
+			if hasBottom {
+				rightY1 -= half
+			}
+		}
+		fillEdgeClipped(dst, x+w-half, rightY0, width, rightY1-rightY0, clr)
 	}
-	rightY1 := y + h - ry[2]
-	if ry[2] == 0 {
-		rightY1 = y + h - half
-	}
-	fillEdgeClipped(dst, x+w-half, rightY0, width, rightY1-rightY0, clr)
 
 	// Left straight edge.
-	leftY0 := y + ry[0]
-	if ry[0] == 0 {
-		leftY0 = y + half
+	if hasLeft {
+		leftY0 := y + ry[0]
+		if ry[0] == 0 {
+			leftY0 = y
+			if hasTop {
+				leftY0 += half
+			}
+		}
+		leftY1 := y + h - ry[3]
+		if ry[3] == 0 {
+			leftY1 = y + h
+			if hasBottom {
+				leftY1 -= half
+			}
+		}
+		fillEdgeClipped(dst, x-half, leftY0, width, leftY1-leftY0, clr)
 	}
-	leftY1 := y + h - ry[3]
-	if ry[3] == 0 {
-		leftY1 = y + h - half
-	}
-	fillEdgeClipped(dst, x-half, leftY0, width, leftY1-leftY0, clr)
 
 	bounds := dst.Bounds()
-	// Top-right corner: -pi/2 -> 0.
+	// Top-right corner: -pi/2 (top) -> 0 (right).
 	if rx[1] > 0 {
-		renderer.strokeCorner(dst, bounds, x+w-rx[1], y+ry[1], rx[1], ry[1], -quarterTurn, 0, width, cornerTR, clr)
+		renderer.strokeMaskedCorner(dst, bounds, x+w-rx[1], y+ry[1], rx[1], ry[1], -quarterTurn, 0, width, cornerTR, hasTop, hasRight, clr)
 	}
-	// Bottom-right corner: 0 -> pi/2.
+	// Bottom-right corner: 0 (right) -> pi/2 (bottom).
 	if rx[2] > 0 {
-		renderer.strokeCorner(dst, bounds, x+w-rx[2], y+h-ry[2], rx[2], ry[2], 0, quarterTurn, width, cornerBR, clr)
+		renderer.strokeMaskedCorner(dst, bounds, x+w-rx[2], y+h-ry[2], rx[2], ry[2], 0, quarterTurn, width, cornerBR, hasRight, hasBottom, clr)
 	}
-	// Bottom-left corner: pi/2 -> pi.
+	// Bottom-left corner: pi/2 (bottom) -> pi (left).
 	if rx[3] > 0 {
-		renderer.strokeCorner(dst, bounds, x+rx[3], y+h-ry[3], rx[3], ry[3], quarterTurn, math.Pi, width, cornerBL, clr)
+		renderer.strokeMaskedCorner(dst, bounds, x+rx[3], y+h-ry[3], rx[3], ry[3], quarterTurn, math.Pi, width, cornerBL, hasBottom, hasLeft, clr)
 	}
-	// Top-left corner: pi -> 3*pi/2.
+	// Top-left corner: pi (left) -> 3*pi/2 (top).
 	if rx[0] > 0 {
-		renderer.strokeCorner(dst, bounds, x+rx[0], y+ry[0], rx[0], ry[0], math.Pi, threeQuarterTurn, width, cornerTL, clr)
+		renderer.strokeMaskedCorner(dst, bounds, x+rx[0], y+ry[0], rx[0], ry[0], math.Pi, threeQuarterTurn, width, cornerTL, hasLeft, hasTop, clr)
+	}
+}
+
+// strokeMaskedCorner paints the full corner arc when both adjacent sides are
+// active, or the half nearest the single active side when only one is active.
+func (renderer *Renderer) strokeMaskedCorner(
+	dst *ebiten.Image,
+	dstBounds image.Rectangle,
+	cx, cy, rx, ry, from, to, width float32,
+	corner roundedCorner,
+	hasFrom, hasTo bool,
+	clr color.RGBA,
+) {
+	switch {
+	case hasFrom && hasTo:
+		renderer.strokeCorner(dst, dstBounds, cx, cy, rx, ry, from, to, width, corner, clr)
+	case hasFrom:
+		strokeCornerArc(dst, dstBounds, cx, cy, rx, ry, from, (from+to)/halfDiv, width, clr)
+	case hasTo:
+		strokeCornerArc(dst, dstBounds, cx, cy, rx, ry, (from+to)/halfDiv, to, width, clr)
 	}
 }
 
@@ -140,6 +201,7 @@ const (
 	strokeMaskRight  uint8 = 1 << 1
 	strokeMaskBottom uint8 = 1 << 2
 	strokeMaskLeft   uint8 = 1 << 3
+	strokeMaskAll    uint8 = strokeMaskTop | strokeMaskRight | strokeMaskBottom | strokeMaskLeft
 )
 
 // strokeMaskedSides draws non-overlapping axis-aligned border sides selected by
@@ -284,21 +346,26 @@ func populateStrokeGeometry(path *vector.Path, op *layout.DisplayOp, dx, dy floa
 	w := float32(op.W * pxPerPt)
 	h := float32(op.H * pxPerPt)
 
+	rx, ry := masking.RadiiXY(op)
 	if op.StrokeMask != 0 {
-		populateMaskPath(path, x, y, w, h, op.StrokeMask)
+		r4x, r4y := radius4(rx), radius4(ry)
+		if r4x == [4]float32{} && r4y == [4]float32{} {
+			populateMaskPath(path, x, y, w, h, op.StrokeMask)
+		} else {
+			populateRoundedMaskPath(path, x, y, w, h, op.StrokeMask, r4x, r4y)
+		}
 		return width, true
 	}
 
-	rx, ry := masking.RadiiXY(op)
 	populateRoundedPath(path, x, y, w, h, radius4(rx), radius4(ry))
 
 	return width, true
 }
 
 // strokeGeometry builds the centerline path of an OpStrokeRect and its width
-// in canvas pixels. A non-zero StrokeMask builds straight side segments; an
-// unknown mask bit returns ok false. Zero builds a rounded path whose corners
-// may be elliptical.
+// in canvas pixels. A non-zero StrokeMask traces the selected sides and their
+// corner arcs; an unknown mask bit returns ok false. Zero builds a closed
+// rounded path whose corners may be elliptical.
 func strokeGeometry(op *layout.DisplayOp, dx, dy float64) (vector.Path, float32, bool) {
 	var path vector.Path
 	width, ok := populateStrokeGeometry(&path, op, dx, dy)
@@ -307,22 +374,79 @@ func strokeGeometry(op *layout.DisplayOp, dx, dy float64) (vector.Path, float32,
 
 // populateMaskPath traces the selected sides as straight segments into path.
 func populateMaskPath(path *vector.Path, x, y, w, h float32, mask uint8) {
-	if mask&1 != 0 {
+	if mask&strokeMaskTop != 0 {
 		path.MoveTo(x, y)
 		path.LineTo(x+w, y)
 	}
-	if mask&2 != 0 {
+	if mask&strokeMaskRight != 0 {
 		path.MoveTo(x+w, y)
 		path.LineTo(x+w, y+h)
 	}
-	if mask&4 != 0 {
+	if mask&strokeMaskBottom != 0 {
 		path.MoveTo(x, y+h)
 		path.LineTo(x+w, y+h)
 	}
-	if mask&8 != 0 {
+	if mask&strokeMaskLeft != 0 {
 		path.MoveTo(x, y)
 		path.LineTo(x, y+h)
 	}
+}
+
+// populateRoundedMaskPath traces the selected sides and their corner arcs into path.
+func populateRoundedMaskPath(path *vector.Path, x, y, w, h float32, mask uint8, rx, ry [4]float32) {
+	for i := range 4 {
+		if rx[i] <= 0 || ry[i] <= 0 {
+			rx[i], ry[i] = 0, 0
+		}
+	}
+	hasTop := mask&strokeMaskTop != 0
+	hasRight := mask&strokeMaskRight != 0
+	hasBottom := mask&strokeMaskBottom != 0
+	hasLeft := mask&strokeMaskLeft != 0
+
+	if hasTop {
+		path.MoveTo(x+rx[0], y)
+		path.LineTo(x+w-rx[1], y)
+	}
+	if hasRight {
+		path.MoveTo(x+w, y+ry[1])
+		path.LineTo(x+w, y+h-ry[2])
+	}
+	if hasBottom {
+		path.MoveTo(x+rx[3], y+h)
+		path.LineTo(x+w-rx[2], y+h)
+	}
+	if hasLeft {
+		path.MoveTo(x, y+ry[0])
+		path.LineTo(x, y+h-ry[3])
+	}
+
+	if rx[1] > 0 {
+		appendMaskedCornerArc(path, x+w-rx[1], y+ry[1], rx[1], ry[1], -quarterTurn, 0, hasTop, hasRight)
+	}
+	if rx[2] > 0 {
+		appendMaskedCornerArc(path, x+w-rx[2], y+h-ry[2], rx[2], ry[2], 0, quarterTurn, hasRight, hasBottom)
+	}
+	if rx[3] > 0 {
+		appendMaskedCornerArc(path, x+rx[3], y+h-ry[3], rx[3], ry[3], quarterTurn, math.Pi, hasBottom, hasLeft)
+	}
+	if rx[0] > 0 {
+		appendMaskedCornerArc(path, x+rx[0], y+ry[0], rx[0], ry[0], math.Pi, threeQuarterTurn, hasLeft, hasTop)
+	}
+}
+
+func appendMaskedCornerArc(path *vector.Path, cx, cy, rx, ry, from, to float32, hasFrom, hasTo bool) {
+	switch {
+	case hasFrom && hasTo:
+	case hasFrom:
+		to = (from + to) / halfDiv
+	case hasTo:
+		from = (from + to) / halfDiv
+	default:
+		return
+	}
+	path.MoveTo(cx+rx*float32(math.Cos(float64(from))), cy+ry*float32(math.Sin(float64(from))))
+	ellipseTo(path, cx, cy, rx, ry, from, to)
 }
 
 // quarterTurn is a quarter circle in radians, one rounded-corner arc span.

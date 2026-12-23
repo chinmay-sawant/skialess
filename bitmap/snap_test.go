@@ -29,3 +29,24 @@ func TestThinLinePaintsOnWholePixels(t *testing.T) {
 		}
 	}
 }
+
+// An identity transform leaves an upright stroke on the same snapped pixels as
+// an unset transform.
+func TestThinLineWithIdentityTransformSnaps(t *testing.T) {
+	plain := image.NewNRGBA(image.Rect(0, 0, 20, 20))
+	ident := image.NewNRGBA(image.Rect(0, 0, 20, 20))
+	opPlain := &layout.DisplayOp{Kind: layout.DisplayOpLine, X: 0, Y: 10.4 / pxPerPt, W: 12, Width: 2.25, Alpha: 1}
+	opIdent := &layout.DisplayOp{Kind: layout.DisplayOpLine, X: 0, Y: 10.4 / pxPerPt, W: 12, Width: 2.25, Alpha: 1}
+	opIdent.SetXform(layout.IdentityMatrix())
+
+	if err := paintOp(plain, opPlain, newFaceCache()); err != nil {
+		t.Fatal(err)
+	}
+	if err := paintOp(ident, opIdent, newFaceCache()); err != nil {
+		t.Fatal(err)
+	}
+
+	if string(plain.Pix) != string(ident.Pix) {
+		t.Fatal("identity transform changed snapped line pixels")
+	}
+}
