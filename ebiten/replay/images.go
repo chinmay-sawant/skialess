@@ -4,7 +4,6 @@ import (
 	"github.com/chinmay-sawant/blinkless/layout"
 	"github.com/chinmay-sawant/skialess/masking"
 	"github.com/hajimehoshi/ebiten/v2"
-	"hash/fnv"
 	"image"
 	"math"
 	"strings"
@@ -35,18 +34,26 @@ func (renderer *Renderer) drawImage(dst *ebiten.Image, op *layout.DisplayOp, dx,
 		dst = clipped
 	}
 
+	alpha := masking.ImageAlpha(op)
+	radii, hasCircular := masking.FillRadii(op)
+	hasRounded := hasCircular && radii != ([4]float64{})
+
 	options := &ebiten.DrawImageOptions{
 		GeoM:   imageGeom(op, dx, dy, bounds.Dx(), bounds.Dy()),
 		Filter: imageFilter(op),
 	}
 
-	if alpha := masking.ImageAlpha(op); alpha < 1 {
+	if alpha < 1 {
 		options.ColorScale.ScaleAlpha(float32(alpha))
 	}
 
 	if mode := op.BlendModeName(); !normalMode(mode) {
-		drawBlendedImage(dst, src, options, bounds.Dx(), bounds.Dy(), mode)
+		drawBlendedImage(dst, src, op, radii, hasRounded, alpha, options, bounds.Dx(), bounds.Dy(), mode)
 
+		return
+	}
+
+	if hasRounded && drawRoundedImage(dst, src, op, radii, options.GeoM, options.Filter, alpha) {
 		return
 	}
 
@@ -58,7 +65,16 @@ func (renderer *Renderer) drawImage(dst *ebiten.Image, op *layout.DisplayOp, dx,
 // with the CSS separable blend shader. Rasterizing first lets scaled or
 // rotated background images (such as 1 px linear gradients) blend pixel-for-
 // pixel against dst through compositeLayer.
-func drawBlendedImage(dst, src *ebiten.Image, options *ebiten.DrawImageOptions, w, h int, mode string) {
+func drawBlendedImage(
+	dst, src *ebiten.Image,
+	op *layout.DisplayOp,
+	radii [4]float64,
+	hasRounded bool,
+	alpha float64,
+	options *ebiten.DrawImageOptions,
+	w, h int,
+	mode string,
+) {
 	if dst == nil || src == nil || w <= 0 || h <= 0 {
 		return
 	}
@@ -73,7 +89,9 @@ func drawBlendedImage(dst, src *ebiten.Image, options *ebiten.DrawImageOptions, 
 
 	layerOpts := *options
 	layerOpts.GeoM.Translate(-float64(destRect.Min.X), -float64(destRect.Min.Y))
-	layer.DrawImage(src, &layerOpts)
+	if !hasRounded || !drawRoundedImage(layer, src, op, radii, layerOpts.GeoM, layerOpts.Filter, alpha) {
+		layer.DrawImage(src, &layerOpts)
+	}
 
 	compositeLayer(dst, layer, destRect.Min, mode)
 }
@@ -142,7 +160,13 @@ func (renderer *Renderer) decodedImage(op *layout.DisplayOp) *ebiten.Image {
 const (
 	imageCacheLimit     = 256
 	maxImageCachePixels = 16 << 20
-	imageKeyRingSize    = 64
+	// unmanagedImageMinSide allocates larger textures (such as 512x512 album
+	// covers and big chunk/layer surfaces) outside Ebitengine's managed
+	// power-of-2 texture atlases. On Windows DirectX 11, managed atlases can
+	// grow to 8192x8192 (256 MB each) and never shrink; unmanaged textures
+	// allocate exact bounds and release immediately on Deallocate.
+	unmanagedImageMinSide = 128
+	imageKeyRingSize      = 64
 	imageKeyMinBytes    = 256
 	imageKeySampleBytes = 16
 )
@@ -240,7 +264,13 @@ func (c *imageCache) put(key uint64, src image.Image, px int) *ebiten.Image {
 	if img := c.entries[key]; img != nil {
 		return img
 	}
-	img := ebiten.NewImageFromImage(src)
+	b := src.Bounds()
+	var img *ebiten.Image
+	if b.Dx() >= unmanagedImageMinSide || b.Dy() >= unmanagedImageMinSide {
+		img = ebiten.NewImageFromImageWithOptions(src, &ebiten.NewImageFromImageOptions{Unmanaged: true})
+	} else {
+		img = ebiten.NewImageFromImage(src)
+	}
 	if c.entries == nil {
 		c.entries = make(map[uint64]*ebiten.Image)
 		c.sizes = make(map[uint64]int)
@@ -261,23 +291,33 @@ func (c *imageCache) put(key uint64, src image.Image, px int) *ebiten.Image {
 	return img
 }
 
-// imageBytesKey identifies one encoded payload with FNV-1a. The IsJPEG flag is
-// folded in so identical bytes tagged two ways never share an entry.
+// imageBytesKey identifies one encoded payload with its precomputed FNV-1a
+// digest. The IsJPEG flag is folded in so identical bytes tagged two ways never
+// share an entry.
 func imageBytesKey(op *layout.DisplayOp) uint64 {
 	if op == nil {
 		return 0
 	}
 
-	data, _, _ := op.ImageBytes()
-
-	hash := fnv.New64a()
+	h := op.ImageDigest()
 	if op.IsJPEG {
-		_, _ = hash.Write([]byte{1})
+		const jpegTag = 0x9e3779b97f4a7c15
+		h ^= jpegTag
 	}
 
-	_, _ = hash.Write(data)
+	return h
+}
 
-	return hash.Sum64()
+// newReplaySurface allocates an offscreen render target for chunks or layers.
+// Larger targets (>= unmanagedImageMinSide on either axis) stay unmanaged so
+// Ebitengine does not grow managed 4096x4096 / 8192x8192 destination atlases
+// on Windows DirectX 11 and releases GPU memory immediately on Deallocate.
+func newReplaySurface(w, h int) *ebiten.Image {
+	if w >= unmanagedImageMinSide || h >= unmanagedImageMinSide {
+		return ebiten.NewImageWithOptions(image.Rect(0, 0, w, h), &ebiten.NewImageOptions{Unmanaged: true})
+	}
+
+	return ebiten.NewImage(w, h)
 }
 
 // geomTransCol is the GeoM column holding translation.

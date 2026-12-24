@@ -28,6 +28,8 @@ type backdropState struct {
 	scratch [3]*ebiten.Image
 	size    image.Point
 	sizing  scratchSizing
+	// small holds the reduced-size scratch images a large blur runs in.
+	small *backdropState
 
 	// horizontalUniforms and verticalUniforms are reused across draws so a
 	// frame with a backdrop filter allocates no uniform maps. Only the render
@@ -146,9 +148,21 @@ func (b *backdropState) blurUniforms(slot *map[string]any, radius, axis, saturat
 	return m
 }
 
+func (b *backdropState) smallScratch() *backdropState {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.small == nil {
+		b.small = &backdropState{}
+	}
+	return b.small
+}
+
 func (b *backdropState) releaseScratch() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.small != nil {
+		b.small.releaseScratch()
+	}
 	for i, img := range b.scratch {
 		if img != nil {
 			img.Deallocate()
@@ -162,6 +176,10 @@ func (b *backdropState) releaseScratch() {
 func (b *backdropState) close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.small != nil {
+		b.small.close()
+		b.small = nil
+	}
 	for i, img := range b.scratch {
 		if img != nil {
 			img.Deallocate()
@@ -241,19 +259,30 @@ func (renderer *Renderer) applyBackdropFilter(
 		cornerRadius = 0
 	}
 
-	horizontalOptions := &ebiten.DrawRectShaderOptions{}
-	horizontalOptions.Images[0] = backdrop
-	horizontalOptions.Blend = ebiten.BlendCopy
-	horizontalOptions.Uniforms = renderer.backdrop.blurUniforms(&renderer.backdrop.horizontalUniforms,
-		float32(radius), 0, 1, 0, boxX, boxY, boxW, boxH, cornerRadius)
-	horizontal.DrawRectShader(sample.Dx(), sample.Dy(), shader, horizontalOptions)
+	// A large blur runs on a shrunken copy. The final pass then adds the
+	// saturation, refraction and rounded box at full size, without blurring.
+	blurred, finalRadius := backdrop, float32(radius)
+	if factor := backdropDownscale(radius); factor > 1 {
+		if !renderer.blurReduced(horizontal, backdrop, shader, radius, factor) {
+			return
+		}
+		blurred, finalRadius = horizontal, 0
+	} else {
+		horizontalOptions := &ebiten.DrawRectShaderOptions{}
+		horizontalOptions.Images[0] = backdrop
+		horizontalOptions.Blend = ebiten.BlendCopy
+		horizontalOptions.Uniforms = renderer.backdrop.blurUniforms(&renderer.backdrop.horizontalUniforms,
+			float32(radius), 0, 1, 0, boxX, boxY, boxW, boxH, cornerRadius)
+		horizontal.DrawRectShader(sample.Dx(), sample.Dy(), shader, horizontalOptions)
+		blurred = horizontal
+	}
 
 	verticalOptions := &ebiten.DrawRectShaderOptions{}
-	verticalOptions.Images[0] = horizontal
+	verticalOptions.Images[0] = blurred
 	verticalOptions.Images[1] = backdrop
 	verticalOptions.Blend = ebiten.BlendCopy
 	verticalOptions.Uniforms = renderer.backdrop.blurUniforms(&renderer.backdrop.verticalUniforms,
-		float32(radius), 1, float32(node.backdrop.Saturation), float32(refraction), boxX, boxY, boxW, boxH, cornerRadius)
+		finalRadius, 1, float32(node.backdrop.Saturation), float32(refraction), boxX, boxY, boxW, boxH, cornerRadius)
 	filtered.DrawRectShader(sample.Dx(), sample.Dy(), shader, verticalOptions)
 
 	filterRegion := image.Rect(
@@ -421,4 +450,70 @@ func (renderer *Renderer) applyGroupFilterBlur(layer *ebiten.Image, blurPx float
 	filtered.DrawRectShader(w, h, shader, verticalOptions)
 
 	layer.DrawImage(filtered, &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy})
+}
+
+// backdropDownscale is how many times smaller a blur of this tap radius can
+// run. The blur hides the lost detail, and the cost falls with the square.
+func backdropDownscale(radius float64) int {
+	switch {
+	case radius >= 48:
+		return 4
+	case radius >= 12:
+		return 2
+	default:
+		return 1
+	}
+}
+
+// blurReduced blurs src on a copy 1/factor its size and writes the result,
+// scaled back up, into dst. dst and src have the same size.
+func (renderer *Renderer) blurReduced(
+	dst, src *ebiten.Image, shader *ebiten.Shader, radius float64, factor int,
+) bool {
+	w, h := src.Bounds().Dx(), src.Bounds().Dy()
+	sw, sh := (w+factor-1)/factor, (h+factor-1)/factor
+	small, horizontal, filtered, ok := renderer.backdrop.smallScratch().acquireScratch(sw, sh)
+	if !ok {
+		return false
+	}
+
+	// Halve in steps: one linear sample covers only two source pixels a side.
+	from := src
+	if factor == 4 {
+		half := image.Rect(0, 0, (w+1)/2, (h+1)/2)
+		drawScaled(dst.SubImage(half).(*ebiten.Image), from)
+		from = dst.SubImage(half).(*ebiten.Image)
+	}
+	drawScaled(small, from)
+
+	scaleX, scaleY := float64(sw)/float64(w), float64(sh)/float64(h)
+	boxW, boxH := float32(sw), float32(sh)
+	horizontalOptions := &ebiten.DrawRectShaderOptions{}
+	horizontalOptions.Images[0] = small
+	horizontalOptions.Blend = ebiten.BlendCopy
+	horizontalOptions.Uniforms = renderer.backdrop.blurUniforms(&renderer.backdrop.horizontalUniforms,
+		float32(radius*scaleX), 0, 1, 0, 0, 0, boxW, boxH, 0)
+	horizontal.DrawRectShader(sw, sh, shader, horizontalOptions)
+
+	verticalOptions := &ebiten.DrawRectShaderOptions{}
+	verticalOptions.Images[0] = horizontal
+	verticalOptions.Images[1] = small
+	verticalOptions.Blend = ebiten.BlendCopy
+	verticalOptions.Uniforms = renderer.backdrop.blurUniforms(&renderer.backdrop.verticalUniforms,
+		float32(radius*scaleY), 1, 1, 0, 0, 0, boxW, boxH, 0)
+	filtered.DrawRectShader(sw, sh, shader, verticalOptions)
+
+	drawScaled(dst, filtered)
+
+	return true
+}
+
+// drawScaled stretches src over the whole of dst with linear sampling.
+func drawScaled(dst, src *ebiten.Image) {
+	op := &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy, Filter: ebiten.FilterLinear}
+	op.GeoM.Scale(
+		float64(dst.Bounds().Dx())/float64(src.Bounds().Dx()),
+		float64(dst.Bounds().Dy())/float64(src.Bounds().Dy()),
+	)
+	dst.DrawImage(src, op)
 }

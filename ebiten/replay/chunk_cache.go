@@ -38,7 +38,7 @@ func (c *chunkStore) get(key chunkKey, sig uint64, box image.Rectangle,
 		old.img.Clear()
 		img = old.img
 	} else {
-		img = ebiten.NewImage(box.Dx(), box.Dy())
+		img = newReplaySurface(box.Dx(), box.Dy())
 		if old != nil {
 			c.pixels -= old.img.Bounds().Dx() * old.img.Bounds().Dy()
 			old.img.Deallocate()
