@@ -291,6 +291,9 @@ func (renderer *Renderer) chunkPlanFor(d *layout.Display) *chunkPlan {
 		if renderer.plans.entries[i].d == d {
 			if renderer.plans.entries[i].plan == nil {
 				renderer.plans.entries[i].plan = renderer.foldChunks(d, root)
+			} else if renderer.plans.entries[i].plan.geomGen != displayGeomGen(d) {
+				// The display moved ops in place, as sticky scrolling does.
+				refreshPlanTiles(d, renderer.plans.entries[i].plan)
 			}
 
 			return renderer.plans.entries[i].plan
