@@ -447,6 +447,8 @@ func (renderer *Renderer) paintChunked(dst *ebiten.Image, d *layout.Display, pic
 		return
 	}
 
+	renderer.warmGlyphs(d)
+
 	p := renderer.chunkPlanFor(d)
 	if p == nil {
 		renderer.paintDisplay(dst, d, pick)
