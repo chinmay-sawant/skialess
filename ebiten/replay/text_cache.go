@@ -30,6 +30,13 @@ const (
 	faceCap       = 256
 )
 
+// sourceKey names one parsed source: the engine font, and the fractional
+// size it was rescaled for (0 for whole sizes, which share one).
+type sourceKey struct {
+	font any
+	size float64
+}
+
 // textCache keeps one parsed face source per engine font. Hits resolve
 // under a read lock; the parse runs lock-free with a second check that
 // keeps one winner under the write lock.
@@ -48,7 +55,11 @@ func (renderer *Renderer) textFace(op *layout.DisplayOp) *text.GoTextFace {
 	key := faceKey{source: op.Font, size: size, language: op.TextLanguage(), features: op.FontFeatures()}
 
 	renderer.fonts.mu.RLock()
-	source := renderer.fonts.sources[op.Font]
+	from := sourceKey{font: op.Font, size: size}
+	if size == math.Ceil(size) {
+		from.size = 0
+	}
+	source := renderer.fonts.sources[from]
 	if face := renderer.fonts.faces[key]; face != nil {
 		renderer.fonts.mu.RUnlock()
 		return face
@@ -56,7 +67,8 @@ func (renderer *Renderer) textFace(op *layout.DisplayOp) *text.GoTextFace {
 	renderer.fonts.mu.RUnlock()
 
 	if source == nil {
-		parsed, err := text.NewGoTextFaceSource(bytes.NewReader(op.Font.Bytes()))
+		data := masking.DrawFont(op.Font.Bytes(), size)
+		parsed, err := text.NewGoTextFaceSource(bytes.NewReader(data))
 		if err != nil {
 			return nil
 		}
@@ -69,17 +81,18 @@ func (renderer *Renderer) textFace(op *layout.DisplayOp) *text.GoTextFace {
 	if face := renderer.fonts.faces[key]; face != nil {
 		return face
 	}
-	if have := renderer.fonts.sources[op.Font]; have != nil {
+	if have := renderer.fonts.sources[from]; have != nil {
 		source = have
 	} else {
 		if renderer.fonts.sources == nil || len(renderer.fonts.sources) >= faceSourceCap {
 			renderer.fonts.sources = make(map[any]*text.GoTextFaceSource)
 			renderer.fonts.faces = make(map[faceKey]*text.GoTextFace)
 		}
-		renderer.fonts.sources[op.Font] = source
+		renderer.fonts.sources[from] = source
 	}
 
-	face := &text.GoTextFace{Source: source, Size: size, Language: masking.ShapingLanguage(key.language)}
+	// The source was built to be drawn at this size, see masking.DrawSize.
+	face := &text.GoTextFace{Source: source, Size: masking.DrawSize(op.Font.Bytes(), size), Language: masking.ShapingLanguage(key.language)}
 	for _, feature := range masking.ParseFontFeatures(key.features) {
 		if tag, err := text.ParseTag(feature.Tag); err == nil {
 			face.SetFeature(tag, feature.Value)
