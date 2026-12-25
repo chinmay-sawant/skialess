@@ -80,11 +80,19 @@ func TestReplayAcceptsFilterBlurAndMaskOriginClip(t *testing.T) {
 	}
 }
 
-// Only the bitmap painter draws the other filter functions.
+// Color-matrix and blur filter lists replay on the GPU layer; drop-shadow and
+// unknown functions stay on the bitmap painter.
 func TestOtherFilterFunctionsFallBack(t *testing.T) {
 	t.Parallel()
 
-	for _, filter := range []string{"brightness(0.5)", "drop-shadow(2px 2px red)", "blur(2px) sepia(1)", "opacity(0.5)"} {
+	for _, filter := range []string{"brightness(0.5)", "blur(2px) sepia(1)", "opacity(0.5)", "invert(100%) hue-rotate(245deg) contrast(107%)"} {
+		display := acceptDisplay(t, `<div style="width:8px;height:8px;background:#369;filter:`+filter+`"></div>`)
+		if !replayable.Replayable(display) {
+			t.Errorf("filter:%s should replay", filter)
+		}
+	}
+
+	for _, filter := range []string{"drop-shadow(2px 2px red)", "url(#f)"} {
 		display := acceptDisplay(t, `<div style="width:8px;height:8px;background:#369;filter:`+filter+`"></div>`)
 		if replayable.Replayable(display) {
 			t.Errorf("filter:%s should not replay", filter)

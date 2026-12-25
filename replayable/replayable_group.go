@@ -29,10 +29,12 @@ func replayableGroup(op *layout.DisplayOp) bool {
 		if depth >= maxGroupDepth || !separableMode(g.Mode) {
 			return false
 		}
-		// The replay layer draws blur only.
-		if filter, ok := backdrop.Parse(g.Filter); g.Filter != "" && g.Filter != "none" &&
-			(!ok || filter.Saturation != 1) {
-			return false
+		// The replay layer draws blur and color-matrix filters; drop-shadow
+		// and unknown functions stay on the bitmap path.
+		if g.Filter != "" && g.Filter != "none" {
+			if _, ok := backdrop.ParseCSSFilter(g.Filter); !ok {
+				return false
+			}
 		}
 
 		if g.Mask != nil && (op.Fixed || op.ZIndex != 0) {

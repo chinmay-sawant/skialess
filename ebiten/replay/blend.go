@@ -2,6 +2,7 @@ package replay
 
 import (
 	"github.com/chinmay-sawant/blinkless/layout"
+	"github.com/chinmay-sawant/skialess/backdrop"
 	"github.com/chinmay-sawant/skialess/masking"
 	"github.com/hajimehoshi/ebiten/v2"
 	"image"
@@ -28,6 +29,7 @@ type groupNode struct {
 	backdropMark   *layout.DisplayOp
 	backdrop       backdropFilter
 	backdropRadius float64
+	filterOps      []backdrop.FilterOp
 	filterBlurPx   float64
 	maskTex        *ebiten.Image
 	maskMu         sync.Mutex
@@ -202,7 +204,15 @@ func attachNode(root *groupNode, nodes map[*layout.DisplayGroup]*groupNode, g *l
 
 	node := &groupNode{group: g}
 	if g.Filter != "" {
-		node.filterBlurPx, node.hasFilterBlur = parseFilterBlur(g.Filter)
+		if ops, ok := backdrop.ParseCSSFilter(g.Filter); ok {
+			node.filterOps = ops
+			if blurPx := backdrop.FilterBlurPx(ops); blurPx > 0 {
+				node.filterBlurPx = blurPx
+				node.hasFilterBlur = true
+			}
+		} else {
+			node.filterBlurPx, node.hasFilterBlur = parseFilterBlur(g.Filter)
+		}
 	}
 	nodes[g] = node
 
@@ -438,7 +448,9 @@ func (renderer *Renderer) paintGroup(dst *ebiten.Image, d *layout.Display, n *gr
 	renderer.paintItems(layer, d, n, inner, true)
 	// The blur, mask and composite below read the finished layer.
 	renderer.batch.flush()
-	if n.hasFilterBlur {
+	if len(n.filterOps) > 0 {
+		renderer.applyGroupFilterOps(layer, n.filterOps)
+	} else if n.hasFilterBlur {
 		renderer.applyGroupFilterBlur(layer, n.filterBlurPx)
 	}
 	if n.group.Mask != nil {
@@ -534,7 +546,7 @@ func (n *groupNode) needsLayer() bool {
 	if n == nil || n.group == nil {
 		return false
 	}
-	if !normalMode(n.group.Mode) || n.group.Mask != nil || n.group.BackdropFilter != "" || n.hasFilterBlur {
+	if !normalMode(n.group.Mode) || n.group.Mask != nil || n.group.BackdropFilter != "" || n.hasFilterBlur || len(n.filterOps) > 0 {
 		return true
 	}
 
