@@ -7,7 +7,7 @@ import (
 	"github.com/chinmay-sawant/skialess/masking"
 )
 
-const maxPixels = 16 * 1024 * 1024
+const maxPixels = 64 * 1024 * 1024
 
 func validate(d *layout.Display, maxPx int) error {
 	if maxPx <= 0 {

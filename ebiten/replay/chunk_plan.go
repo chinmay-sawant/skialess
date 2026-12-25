@@ -96,7 +96,11 @@ func indexPlanTiles(d *layout.Display, p *chunkPlan) {
 	t := &planTileIndex{origin: p.content.Min}
 	t.cols = planTileSpan(p.content.Dx())
 	t.rows = planTileSpan(p.content.Dy())
-	t.buckets = make([][]int, t.cols*t.rows)
+	if int64(t.cols)*int64(t.rows) <= maxDenseGridCells {
+		t.buckets = make([][]int, t.cols*t.rows)
+	} else {
+		t.sparse = make(map[uint64][]int)
+	}
 
 	ppt := 0.0
 	if d != nil {
@@ -183,15 +187,28 @@ const chunkCell = 128
 // instead of scanning the whole plan per tile.
 const planTileSize = 256
 
+// maxDenseGridCells bounds dense 2D tile/chunk slices to 65,536 cells (~1.5 MiB).
+// Pages with huge offscreen/overflow coordinates switch to a sparse map instead
+// of allocating gigabytes of empty cells.
+const (
+	maxDenseGridCells = 65536
+	maxBoxTileCells   = 256
+	maxBoxGridCells   = 1024
+)
+
+func gridCellKey(x, y int) uint64 {
+	return (uint64(uint32(y)) << 32) | uint64(uint32(x))
+}
+
 // planTileIndex buckets plan items by tile. buckets holds item indexes in
-// paint order per tile; globals holds items with no finite box (unbounded
-// ink, empty boxes) that every tile must visit. cols and rows cover the
-// content; origin is the content's minimum.
+// paint order per tile (or sparse when the grid exceeds maxDenseGridCells);
+// globals holds items with no finite box or huge spans that every tile visits.
 type planTileIndex struct {
 	cols    int
 	rows    int
 	origin  image.Point
 	buckets [][]int
+	sparse  map[uint64][]int
 	globals []int
 }
 
@@ -200,14 +217,22 @@ type planTileIndex struct {
 // smallest containing box: every box that contains the core is registered in
 // the core's first cell.
 type chunkGrid struct {
-	cols  int
-	spans [][]int
+	cols    int
+	spans   [][]int
+	sparse  map[uint64][]int
+	globals []int
 }
 
 // newChunkGrid indexes boxes in the content's coordinate space.
 func newChunkGrid(content image.Rectangle, boxes []chunkBox) *chunkGrid {
-	g := &chunkGrid{cols: chunkSpan(content.Dx())}
-	g.spans = make([][]int, g.cols*chunkSpan(content.Dy()))
+	cols := chunkSpan(content.Dx())
+	rows := chunkSpan(content.Dy())
+	g := &chunkGrid{cols: cols}
+	if int64(cols)*int64(rows) <= maxDenseGridCells {
+		g.spans = make([][]int, cols*rows)
+	} else {
+		g.sparse = make(map[uint64][]int)
+	}
 
 	for i := range boxes {
 		g.add(content, boxes[i].box, i)
@@ -234,6 +259,21 @@ func (g *chunkGrid) add(content, box image.Rectangle, at int) {
 
 	x0, y0 := chunkCellOf(box.Min, content)
 	x1, y1 := chunkCellOf(image.Pt(box.Max.X-1, box.Max.Y-1), content)
+
+	if int64(x1-x0+1)*int64(y1-y0+1) > maxBoxGridCells {
+		g.globals = append(g.globals, at)
+		return
+	}
+
+	if g.sparse != nil {
+		for y := y0; y <= y1; y++ {
+			for x := x0; x <= x1; x++ {
+				k := gridCellKey(x, y)
+				g.sparse[k] = append(g.sparse[k], at)
+			}
+		}
+		return
+	}
 
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
@@ -292,6 +332,23 @@ func (t *planTileIndex) add(box image.Rectangle, at int, hasBox bool) {
 		return
 	}
 
+	if int64(x1-x0+1)*int64(y1-y0+1) > maxBoxTileCells {
+		t.globals = append(t.globals, at)
+
+		return
+	}
+
+	if t.sparse != nil {
+		for y := y0; y <= y1; y++ {
+			for x := x0; x <= x1; x++ {
+				k := gridCellKey(x, y)
+				t.sparse[k] = append(t.sparse[k], at)
+			}
+		}
+
+		return
+	}
+
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
 			c := y*t.cols + x
@@ -342,6 +399,21 @@ func (t *planTileIndex) planTilesForRect(rect image.Rectangle, seen []int, gen i
 		return out
 	}
 
+	if t.sparse != nil {
+		for y := y0; y <= y1; y++ {
+			for x := x0; x <= x1; x++ {
+				for _, at := range t.sparse[gridCellKey(x, y)] {
+					if seen[at] != gen {
+						seen[at] = gen
+						out = append(out, at)
+					}
+				}
+			}
+		}
+
+		return out
+	}
+
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
 			for _, at := range t.buckets[y*t.cols+x] {
@@ -371,13 +443,31 @@ func (g *chunkGrid) find(content image.Rectangle, boxes []chunkBox, core image.R
 
 	x, y := chunkCellOf(clip.Min, content)
 
-	for _, bi := range g.spans[y*g.cols+x] {
+	var cell []int
+	if g.sparse != nil {
+		cell = g.sparse[gridCellKey(x, y)]
+	} else {
+		cell = g.spans[y*g.cols+x]
+	}
+
+	best := -1
+	for _, bi := range cell {
 		if chunkBoxContains(boxes[bi].box, core) {
-			return bi
+			best = bi
+			break
+		}
+	}
+	for _, bi := range g.globals {
+		if best >= 0 && bi >= best {
+			break
+		}
+		if chunkBoxContains(boxes[bi].box, core) {
+			best = bi
+			break
 		}
 	}
 
-	return -1
+	return best
 }
 
 // flattenNode appends one node's paint order to p. A direct op joins the
