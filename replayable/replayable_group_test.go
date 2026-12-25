@@ -99,3 +99,12 @@ func TestOtherFilterFunctionsFallBack(t *testing.T) {
 		}
 	}
 }
+
+func TestReplayAcceptsUnresolvedMaskImageLayer(t *testing.T) {
+	t.Parallel()
+
+	display := acceptDisplay(t, `<div style="width:40px;height:40px;background:#369;mask-image:url(missing.png)"></div>`)
+	if !replayable.Replayable(display) {
+		t.Fatal("display with unresolved empty mask image layer should remain replayable")
+	}
+}

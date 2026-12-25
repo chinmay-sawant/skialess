@@ -24,7 +24,7 @@ func maskLayerPixels(bounds image.Rectangle, layer layout.MaskLayer, desc *layou
 		return nil, fmt.Errorf("mask: box exceeds %d pixels", maxMaskPixels)
 	}
 	alpha := make([]uint8, bounds.Dx()*bounds.Dy())
-	if strings.EqualFold(strings.TrimSpace(layer.Source), "none") {
+	if strings.EqualFold(strings.TrimSpace(layer.Source), "none") || len(layer.ImageBytes) == 0 {
 		return alpha, nil
 	}
 	originBox := maskBoxRect(bounds, layer.Origin, desc)

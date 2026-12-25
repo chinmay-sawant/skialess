@@ -90,3 +90,29 @@ func TestMaskPositionAxesAndNonFinite(t *testing.T) {
 		}
 	}
 }
+
+func TestMaskMissingImageDataIsSafeNoOp(t *testing.T) {
+	t.Parallel()
+	desc := &layout.MaskDescriptor{
+		Layers: []layout.MaskLayer{{
+			Source:   "url(data:image/svg+xml;base64,)",
+			Size:     "auto",
+			Position: "0 0",
+		}},
+	}
+	if err := Validate(desc); err != nil {
+		t.Fatalf("Validate(empty image data) unexpected error: %v", err)
+	}
+	if err := validateSources(desc); err != nil {
+		t.Fatalf("validateSources(empty image data) unexpected error: %v", err)
+	}
+
+	group := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	group.SetNRGBA(1, 1, color.NRGBA{R: 200, A: 255})
+	if err := Apply(group, group.Bounds(), desc); err != nil {
+		t.Fatalf("Apply(empty image data) unexpected error: %v", err)
+	}
+	if got := group.NRGBAAt(1, 1); got != (color.NRGBA{R: 200, A: 255}) {
+		t.Fatalf("pixel after empty-mask Apply = %+v, want unchanged", got)
+	}
+}

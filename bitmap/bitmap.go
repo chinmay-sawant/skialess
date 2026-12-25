@@ -63,9 +63,6 @@ func PaintWithOptions(ctx context.Context, d *layout.Display, opts PaintOptions)
 		pad := float64(opts.Padding)
 		d = translateDisplay(d, d.Width+2*opts.Padding, d.Height+2*opts.Padding, pad, pad, 1, true)
 	}
-	if err := validate(d, maxPx); err != nil {
-		return nil, err
-	}
 	canvas := image.Rect(0, 0, d.Width, d.Height)
 	var crop image.Rectangle
 	if !opts.Crop.Empty() {
@@ -73,6 +70,14 @@ func PaintWithOptions(ctx context.Context, d *layout.Display, opts PaintOptions)
 		if crop.Empty() {
 			return nil, ErrCropNoIntersect
 		}
+		if !crop.Eq(canvas) {
+			d = translateDisplay(d, crop.Dx(), crop.Dy(), -float64(crop.Min.X), -float64(crop.Min.Y), 1, true)
+			canvas = image.Rect(0, 0, d.Width, d.Height)
+			crop = image.Rectangle{}
+		}
+	}
+	if err := validate(d, maxPx); err != nil {
+		return nil, err
 	}
 	img := image.NewNRGBA(canvas)
 	if !opts.Transparent {
