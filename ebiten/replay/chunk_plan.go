@@ -120,14 +120,40 @@ func indexPlanTiles(d *layout.Display, p *chunkPlan) {
 		case it.op != nil:
 			box, ok := opBounds(it.op, ppt)
 			t.add(box, i, ok)
+			if it.op.Fixed {
+				t.fixed = append(t.fixed, i)
+			}
 		case it.group != nil:
 			box, ok := nodeBox(it.group, ppt)
 			t.add(box, i, ok)
+			if groupHasFixed(it.group) {
+				t.fixed = append(t.fixed, i)
+			}
 		}
 	}
 
 	p.tiles = t
 	p.geomGen = displayGeomGen(d)
+}
+
+// groupHasFixed reports whether n or any descendant group contains a
+// viewport-fixed op. Such groups must be visited even when the scrolled
+// content rect is far from the viewport origin.
+func groupHasFixed(n *groupNode) bool {
+	if n == nil {
+		return false
+	}
+	for i := range n.items {
+		it := &n.items[i]
+		if it.child != nil {
+			if groupHasFixed(it.child) {
+				return true
+			}
+		} else if it.op != nil && it.op.Fixed {
+			return true
+		}
+	}
+	return false
 }
 
 // displayGeomGen hashes the tick-mutable geometry and transform fields of
@@ -202,7 +228,9 @@ func gridCellKey(x, y int) uint64 {
 
 // planTileIndex buckets plan items by tile. buckets holds item indexes in
 // paint order per tile (or sparse when the grid exceeds maxDenseGridCells);
-// globals holds items with no finite box or huge spans that every tile visits.
+// globals holds items with no finite box or huge spans that every tile visits;
+// fixed holds viewport-fixed items (and groups containing them) so scrolled
+// viewport queries still visit fixed chrome without scanning tile (0,0).
 type planTileIndex struct {
 	cols    int
 	rows    int
@@ -210,6 +238,7 @@ type planTileIndex struct {
 	buckets [][]int
 	sparse  map[uint64][]int
 	globals []int
+	fixed   []int
 }
 
 // chunkGrid buckets eligible element boxes into square cells. Boxes enter in
@@ -374,6 +403,45 @@ func (t *planTileIndex) planTilesForRect(rect image.Rectangle, seen []int, gen i
 		}
 	}
 
+	return t.appendTilesForRect(rect, seen, gen, out)
+}
+
+// planTilesForRects appends the candidate item indexes whose tiles meet any
+// rect in rects, globals included, plus viewport-fixed items when includeFixed
+// is set.
+func (t *planTileIndex) planTilesForRects(rects []image.Rectangle, includeFixed bool, seen []int, gen int, out []int) []int {
+	if t == nil {
+		return out
+	}
+
+	for _, at := range t.globals {
+		if seen[at] != gen {
+			seen[at] = gen
+			out = append(out, at)
+		}
+	}
+
+	if includeFixed {
+		for _, at := range t.fixed {
+			if seen[at] != gen {
+				seen[at] = gen
+				out = append(out, at)
+			}
+		}
+	}
+
+	for _, rect := range rects {
+		out = t.appendTilesForRect(rect, seen, gen, out)
+	}
+
+	return out
+}
+
+func (t *planTileIndex) appendTilesForRect(rect image.Rectangle, seen []int, gen int, out []int) []int {
+	if rect.Empty() {
+		return out
+	}
+
 	x0 := (rect.Min.X - t.origin.X) / planTileSize
 	y0 := (rect.Min.Y - t.origin.Y) / planTileSize
 	x1 := (rect.Max.X - 1 - t.origin.X) / planTileSize
@@ -530,9 +598,45 @@ func flattenNode(d *layout.Display, n *groupNode, p *chunkPlan, next *int) {
 	flush()
 }
 
+// gatherPlanCandidates returns the sorted, deduplicated item indices in p.items
+// whose tiles intersect any rect in rects (plus globals, and fixed items when
+// includeFixed is set). The returned slice reuses renderer.tileCands.
+func (renderer *Renderer) gatherPlanCandidates(p *chunkPlan, rects []image.Rectangle, includeFixed bool) []int {
+	if len(renderer.tileSeen) < len(p.items) {
+		renderer.tileSeen = make([]int, len(p.items))
+		renderer.tileSeenGen = 0
+	}
+	renderer.tileSeenGen++
+	if renderer.tileSeenGen <= 0 {
+		clear(renderer.tileSeen)
+		renderer.tileSeenGen = 1
+	}
+
+	cands := renderer.tileCands[:0]
+	if p.tiles != nil {
+		cands = p.tiles.planTilesForRects(rects, includeFixed, renderer.tileSeen, renderer.tileSeenGen, cands)
+		sortPlanCandidates(cands)
+	} else {
+		for i := range p.items {
+			cands = append(cands, i)
+		}
+	}
+
+	renderer.tileCands = cands
+	return cands
+}
+
 // paintChunked replays display in paint order with element runs served from
 // the chunk cache. It falls back to the direct walk when no plan is cached.
 func (renderer *Renderer) paintChunked(dst *ebiten.Image, d *layout.Display, pick opPicker) {
+	renderer.paintChunkedRects(dst, d, nil, true, pick)
+}
+
+// paintChunkedRects replays display in paint order with element runs served
+// from the chunk cache. When rects is non-empty and p.tiles is available, it
+// uses the spatial tile index to visit only items whose tiles intersect rects
+// (plus unbounded globals, and viewport-fixed items when includeFixed is set).
+func (renderer *Renderer) paintChunkedRects(dst *ebiten.Image, d *layout.Display, rects []image.Rectangle, includeFixed bool, pick opPicker) {
 	if dst == nil || d == nil {
 		return
 	}
@@ -547,19 +651,30 @@ func (renderer *Renderer) paintChunked(dst *ebiten.Image, d *layout.Display, pic
 	}
 	defer renderer.batch.flush()
 
-	for i := range p.items {
-		it := &p.items[i]
+	if len(rects) > 0 && p.tiles != nil {
+		cands := renderer.gatherPlanCandidates(p, rects, includeFixed)
+		for _, at := range cands {
+			renderer.paintChunkItem(dst, d, p, &p.items[at], pick)
+		}
 
-		switch {
-		case it.group != nil:
-			renderer.paintGroup(dst, d, it.group, pick)
-		case it.run != nil:
-			renderer.paintRun(dst, d, p, it.run, pick)
-		case it.op != nil:
-			if dx, dy, ok := pick(it.op); ok {
-				countOp()
-				renderer.drawOp(dst, it.op, dx, dy)
-			}
+		return
+	}
+
+	for i := range p.items {
+		renderer.paintChunkItem(dst, d, p, &p.items[i], pick)
+	}
+}
+
+func (renderer *Renderer) paintChunkItem(dst *ebiten.Image, d *layout.Display, p *chunkPlan, it *chunkPaint, pick opPicker) {
+	switch {
+	case it.group != nil:
+		renderer.paintGroup(dst, d, it.group, pick)
+	case it.run != nil:
+		renderer.paintRun(dst, d, p, it.run, pick)
+	case it.op != nil:
+		if dx, dy, ok := pick(it.op); ok {
+			countOp()
+			renderer.drawOp(dst, it.op, dx, dy)
 		}
 	}
 }
@@ -698,6 +813,7 @@ func chunkSig(d *layout.Display, c *chunkRun, content image.Rectangle) (uint64, 
 func runWriteGen(c *chunkRun) uint64 {
 	h := fnvOffsetBasis
 	h = mix64(h, uint64(len(c.ops)))
+	h = mixF(h, pxPerPt)
 
 	for _, op := range c.ops {
 		h = mix64(h, uint64(op.Kind))
@@ -853,6 +969,10 @@ func sigXform(h uint64, op *layout.DisplayOp) uint64 {
 // field.
 func sigXformWrite(h uint64, op *layout.DisplayOp) uint64 {
 	if !op.XformSet {
+		if (op.Kind != layout.DisplayOpText && op.Kind != layout.DisplayOpBullet) ||
+			(op.RotateDeg == 0 && op.XformValue() == (layout.Matrix2D{})) {
+			return mix64(h, 0)
+		}
 		m, projected := textProjection(op)
 		if !projected {
 			return mix64(h, 0)

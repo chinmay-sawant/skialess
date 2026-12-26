@@ -305,19 +305,27 @@ func (renderer *Renderer) chunkPlanFor(d *layout.Display) *chunkPlan {
 
 // chunkRaster returns the baked image for one run, or nil when the run
 // cannot make one: an unbounded op, an empty box, or a box past the caps.
+// It reuses the signature computed at plan build while the op-write generation
+// still matches, avoiding rehashing on every scroll frame.
 func (renderer *Renderer) chunkRaster(d *layout.Display, p *chunkPlan, c *chunkRun) *chunkEntry {
-	sig, box := chunkSig(d, c, p.content)
+	sig, box, hit := cachedChunkSig(d, c, p.content)
 	if box.Empty() {
 		return nil
 	}
 
 	key := chunkKey{id: c.id}
 
-	return renderer.chunks.get(key, sig, box, func(img *ebiten.Image) {
+	e := renderer.chunks.get(key, sig, box, func(img *ebiten.Image) {
 		for _, op := range c.ops {
 			countOp()
 			renderer.drawOp(img, op, -float64(box.Min.X), -float64(box.Min.Y))
 		}
 		renderer.batch.flush()
 	})
+
+	if !hit {
+		refreshRunSig(c, sig, box)
+	}
+
+	return e
 }

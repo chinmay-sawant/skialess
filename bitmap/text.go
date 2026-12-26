@@ -28,7 +28,7 @@ func paintText(dst *image.NRGBA, op *layout.DisplayOp, cache *faceCache) error {
 		return fmt.Errorf("bitmap: cannot decode text font")
 	}
 
-	content := layout.DisplayTransformText(shapedOrPlainText(op), op.TextTransformValue())
+	content := reorderPreBase(layout.DisplayTransformText(shapedOrPlainText(op), op.TextTransformValue()))
 	x, y := origin(op)
 
 	if paintGradientText(dst, op, face, content, x, y) {
