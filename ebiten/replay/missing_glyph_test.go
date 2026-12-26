@@ -9,7 +9,7 @@ import (
 func TestMissingGlyphDrawsAsQuestionMark(t *testing.T) {
 	t.Parallel()
 
-	d, err := testDisplayList(context.Background(), `<body><p>aह</p></body>`, 120, 60)
+	d, err := testDisplayList(context.Background(), `<body><p>a&#x10000;</p></body>`, 120, 60)
 	if err != nil {
 		t.Fatal(err)
 	}
