@@ -27,6 +27,11 @@ type Renderer struct {
 	backdrop backdropState
 	batch    rectBatch
 	zoom     *zoomView
+	// tileSeen, tileSeenGen, and tileCands are reusable scratch buffers for
+	// spatial tile queries in paintChunkedRects and paintTileRects.
+	tileSeen    []int
+	tileSeenGen int
+	tileCands   []int
 }
 
 // clipImage returns dst clipped to rect and registers the clip with the
@@ -111,6 +116,9 @@ func (renderer *Renderer) releasePixelCaches() {
 	renderer.chunks.releaseIdle()
 	renderer.plans.releaseIdle()
 	renderer.zoom = nil
+	renderer.tileSeen = nil
+	renderer.tileSeenGen = 0
+	renderer.tileCands = nil
 }
 
 // Wake pre-sizes the pixel-cache containers after a park so the first
@@ -298,7 +306,8 @@ func (renderer *Renderer) DrawRectUnfixedZ(dst *ebiten.Image, d *layout.Display,
 	}
 
 	ppt := d.PointsPerPixel
-	renderer.paintChunked(clip, d, func(op *layout.DisplayOp) (float64, float64, bool) {
+	queryRects := [1]image.Rectangle{rect}
+	renderer.paintChunkedRects(clip, d, queryRects[:], false, func(op *layout.DisplayOp) (float64, float64, bool) {
 		return 0, 0, scrollContentOp(op, z) && opTouches(op, ppt, rect)
 	})
 }
@@ -320,8 +329,9 @@ func (renderer *Renderer) visitVisibleZ(dst *ebiten.Image, d *layout.Display, dx
 
 	r := visibleRect(dst.Bounds(), dx, dy)
 	ppt := d.PointsPerPixel
+	queryRects := [1]image.Rectangle{r}
 
-	renderer.paintChunked(dst, d, func(op *layout.DisplayOp) (float64, float64, bool) {
+	renderer.paintChunkedRects(dst, d, queryRects[:], false, func(op *layout.DisplayOp) (float64, float64, bool) {
 		if op.Fixed || atPinZ(op, z) != pinned || !opTouches(op, ppt, r) {
 			return 0, 0, false
 		}

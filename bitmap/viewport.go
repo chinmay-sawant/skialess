@@ -1,6 +1,7 @@
 package bitmap
 
 import (
+	"context"
 	"image"
 	"math"
 	"slices"
@@ -11,11 +12,30 @@ import (
 // Viewport paints a scrolled, zoomed view without moving fixed operations.
 // Copies carry translated matrices; the retained engine operations stay intact.
 func Viewport(d *layout.Display, rect image.Rectangle, zoom float64) (image.Image, error) {
-	if d == nil || zoom <= 0 || math.IsNaN(zoom) || math.IsInf(zoom, 0) {
+	return PaintRegion(d, rect, zoom)
+}
+
+// PaintRegion paints only the specified viewport/tile rectangle of d at scale,
+// allocating a canvas sized to rect rather than the full document. Fixed
+// operations stay pinned to the region origin. The retained display is not
+// mutated.
+func PaintRegion(d *layout.Display, rect image.Rectangle, scale float64) (image.Image, error) {
+	return PaintRegionWithOptions(context.Background(), d, rect, scale, PaintOptions{})
+}
+
+// PaintRegionWithOptions paints only the specified viewport/tile rectangle of d
+// at scale using opts and honoring context cancellation. Only the region-sized
+// canvas is allocated and validated against MaxPixels, allowing tall documents
+// (e.g. 1280x180000) to be rendered at any scroll offset without exceeding the
+// pixel cap.
+func PaintRegionWithOptions(
+	ctx context.Context, d *layout.Display, rect image.Rectangle, scale float64, opts PaintOptions,
+) (image.Image, error) {
+	if d == nil || rect.Empty() || scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
 		return nil, nil
 	}
-	view := translateDisplay(d, rect.Dx(), rect.Dy(), -float64(rect.Min.X), -float64(rect.Min.Y), zoom, false)
-	return Paint(view)
+	view := translateDisplay(d, rect.Dx(), rect.Dy(), -float64(rect.Min.X), -float64(rect.Min.Y), scale, false)
+	return PaintWithOptions(ctx, view, opts)
 }
 
 func translateDisplay(

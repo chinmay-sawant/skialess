@@ -14,9 +14,6 @@ func Validate(mask *layout.MaskDescriptor) error {
 		return fmt.Errorf("mask: must have 1 to 16 layers")
 	}
 	for i, layer := range mask.Layers {
-		if !strings.EqualFold(strings.TrimSpace(layer.Source), "none") && len(layer.ImageBytes) == 0 {
-			return fmt.Errorf("mask: layer %d has no image data", i)
-		}
 		if !maskToken(layer.Mode, "", "alpha", "luminance", "match-source") ||
 			!maskToken(layer.Composite, "", "add", "subtract", "intersect", "exclude") ||
 			!maskToken(layer.Repeat, "", "no-repeat", "repeat", "repeat-x", "repeat-y") ||
@@ -36,7 +33,7 @@ func Validate(mask *layout.MaskDescriptor) error {
 
 func validateSources(mask *layout.MaskDescriptor) error {
 	for i, layer := range mask.Layers {
-		if strings.EqualFold(strings.TrimSpace(layer.Source), "none") {
+		if strings.EqualFold(strings.TrimSpace(layer.Source), "none") || len(layer.ImageBytes) == 0 {
 			continue
 		}
 		cfg, _, err := image.DecodeConfig(bytes.NewReader(layer.ImageBytes))

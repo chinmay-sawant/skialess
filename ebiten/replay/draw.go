@@ -80,26 +80,7 @@ func (renderer *Renderer) tilePlanFor(d *layout.Display) *chunkPlan {
 // generation, recomputes the signature once, and refreshes the cache; a
 // repaint with no writes reuses without rehashing.
 func (renderer *Renderer) tileChunkRaster(d *layout.Display, p *chunkPlan, c *chunkRun) *chunkEntry {
-	sig, box, hit := cachedChunkSig(d, c, p.content)
-	if box.Empty() {
-		return nil
-	}
-
-	key := chunkKey{id: c.id}
-
-	e := renderer.chunks.get(key, sig, box, func(img *ebiten.Image) {
-		for _, op := range c.ops {
-			countOp()
-			renderer.drawOp(img, op, -float64(box.Min.X), -float64(box.Min.Y))
-		}
-		renderer.batch.flush()
-	})
-
-	if !hit {
-		refreshRunSig(c, sig, box)
-	}
-
-	return e
+	return renderer.chunkRaster(d, p, c)
 }
 
 // paintTileRun paints one chunk when the pick accepts any member, using the
@@ -143,8 +124,6 @@ func (renderer *Renderer) paintTileRects(dst *ebiten.Image, d *layout.Display, p
 	defer renderer.batch.flush()
 
 	ppt := d.PointsPerPixel
-	seen := make([]int, len(p.items))
-	gen := 0
 
 	for _, rect := range rects {
 		clipped := rect.Intersect(p.content).Intersect(dst.Bounds())
@@ -157,17 +136,8 @@ func (renderer *Renderer) paintTileRects(dst *ebiten.Image, d *layout.Display, p
 			continue
 		}
 
-		gen++
-		var cands []int
-		if p.tiles != nil {
-			cands = p.tiles.planTilesForRect(clipped, seen, gen, cands[:0])
-			sortPlanCandidates(cands)
-		} else {
-			cands = cands[:0]
-			for i := range p.items {
-				cands = append(cands, i)
-			}
-		}
+		queryRects := [1]image.Rectangle{clipped}
+		cands := renderer.gatherPlanCandidates(p, queryRects[:], includeFixed)
 
 		pick := func(op *layout.DisplayOp) (float64, float64, bool) {
 			if !includeFixed && op.Fixed {
@@ -412,7 +382,15 @@ func (renderer *Renderer) DrawVisiblePinned(dst *ebiten.Image, display *layout.D
 	pinRect := visibleRect(dst.Bounds(), pinDx, pinDy)
 	ppt := display.PointsPerPixel
 
-	renderer.paintChunked(dst, display, func(op *layout.DisplayOp) (float64, float64, bool) {
+	var queryRects [2]image.Rectangle
+	nRects := 1
+	queryRects[0] = rect
+	if pinZ > 0 && pinRect != rect {
+		queryRects[1] = pinRect
+		nRects = 2
+	}
+
+	renderer.paintChunkedRects(dst, display, queryRects[:nRects], true, func(op *layout.DisplayOp) (float64, float64, bool) {
 		odx, ody, r := dx, dy, rect
 		if pinZ > 0 && op.ZIndexSet && int(op.ZIndex) >= pinZ {
 			odx, ody, r = pinDx, pinDy, pinRect

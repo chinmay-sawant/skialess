@@ -48,7 +48,22 @@ const (
 	maskRoundHalf     = 127
 )
 
+func allLayersEmpty(desc *layout.MaskDescriptor) bool {
+	if len(desc.Layers) == 0 {
+		return false
+	}
+	for _, layer := range desc.Layers {
+		if !strings.EqualFold(strings.TrimSpace(layer.Source), "none") && len(layer.ImageBytes) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func Apply(group *image.NRGBA, bounds image.Rectangle, desc *layout.MaskDescriptor) error {
+	if desc != nil && allLayersEmpty(desc) {
+		return nil
+	}
 	mask, err := Image(bounds, desc)
 	if err != nil {
 		return err
