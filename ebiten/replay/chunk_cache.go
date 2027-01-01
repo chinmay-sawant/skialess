@@ -259,13 +259,11 @@ func displayFingerprint(d *layout.Display) uint64 {
 // chunkBoxes returns the element boxes a chunk may use, smallest first. A
 // box larger than half the content is a page-sized layer, not a card, so it
 // never owns a chunk.
-func chunkBoxes(d *layout.Display) []chunkBox {
-	content := contentRect(d)
+func chunkBoxes(content image.Rectangle, rects []image.Rectangle) []chunkBox {
 	half := content.Dx() * content.Dy() / chunkAreaHalf
-	out := make([]chunkBox, 0, len(d.Boxes))
+	out := make([]chunkBox, 0, len(rects))
 
-	for i := range d.Boxes {
-		b := contentBox(d.Boxes[i])
+	for i, b := range rects {
 		if area := b.Dx() * b.Dy(); area > 0 && area <= half {
 			out = append(out, chunkBox{index: i, box: b})
 		}

@@ -55,9 +55,10 @@ type planEntry struct {
 }
 
 type planCache struct {
-	mu      sync.Mutex
-	entries [2]planEntry
-	next    int
+	mu       sync.Mutex
+	entries  [2]planEntry
+	geometry *chunkGeometry
+	next     int
 	// groupBuilds and chunkBuilds count group-tree builds and chunk-plan
 	// folds. Tests prove plan reuse by observing no build across identical
 	// repaints, not by timing.
@@ -130,7 +131,7 @@ func hasGroups(d *layout.Display) bool {
 // its parent where the group first paints, so nesting follows the engine's
 // group pointers rather than marker positions.
 func buildPlan(d *layout.Display) *groupNode {
-	root := &groupNode{}
+	root := &groupNode{items: make([]paintItem, 0, len(d.Order))}
 	nodes := map[*layout.DisplayGroup]*groupNode{}
 
 	for rank, i := range d.Order {

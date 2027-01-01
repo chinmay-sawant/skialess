@@ -246,6 +246,7 @@ func (c *planCache) releaseIdle() {
 		disposePlan(c.entries[i].root)
 		c.entries[i] = planEntry{}
 	}
+	c.geometry = nil
 	c.next = 0
 }
 
