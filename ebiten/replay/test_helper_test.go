@@ -76,6 +76,7 @@ func TestAllKageShadersCompile(t *testing.T) {
 		{"sdf_rect_corners.kage", sdfCornersKageSrc},
 		{"group_blend.kage", []byte(groupBlendSource)},
 		{"backdrop_blur.kage", []byte(backdropBlurSource)},
+		{"backdrop_scale.kage", []byte(backdropScaleSource)},
 	}
 	for _, s := range shaders {
 		if len(s.src) == 0 {
