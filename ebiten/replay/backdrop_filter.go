@@ -265,12 +265,16 @@ func (renderer *Renderer) filterBackdrop(
 	renderer.retained.stats.Filters++
 	renderer.retained.stats.FilterPx += filterPassPixels(sample.Size(), paintBox.Size(), radius, out != nil)
 
-	copyBackdrop := &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy}
-	copyBackdrop.GeoM.Translate(
-		float64(dst.Bounds().Min.X-sample.Min.X),
-		float64(dst.Bounds().Min.Y-sample.Min.Y),
-	)
-	backdrop.DrawImage(dst, copyBackdrop)
+	// A reduced blur reads dst itself. The final pass then needs the copy only
+	// where it leaves the corners of the box alone.
+	factor := backdropDownscale(radius)
+	if factor == 1 {
+		copyRegion(backdrop, dst, sample, sample)
+	} else {
+		for _, corner := range boxCorners(filterBox, node.backdropRadius) {
+			copyRegion(backdrop, dst, corner.Intersect(sample), sample)
+		}
+	}
 
 	boxX, boxY := float32(filterBox.Min.X-sample.Min.X), float32(filterBox.Min.Y-sample.Min.Y)
 	boxW, boxH := float32(filterBox.Dx()), float32(filterBox.Dy())
@@ -282,8 +286,9 @@ func (renderer *Renderer) filterBackdrop(
 	// A large blur runs on a shrunken copy. The final pass then adds the
 	// saturation, refraction and rounded box at full size, without blurring.
 	blurred, finalRadius := backdrop, float32(radius)
-	if factor := backdropDownscale(radius); factor > 1 {
-		if !renderer.blurReduced(horizontal, backdrop, shader, radius, factor) {
+	if factor > 1 {
+		behind, ok := dst.SubImage(sample).(*ebiten.Image)
+		if !ok || !renderer.blurReduced(horizontal, behind, shader, radius, factor) {
 			return false
 		}
 		blurred, finalRadius = horizontal, 0
@@ -331,10 +336,42 @@ func (renderer *Renderer) filterBackdrop(
 	return true
 }
 
+// copyRegion copies region of dst into the scratch image that holds sample.
+func copyRegion(scratch, dst *ebiten.Image, region, sample image.Rectangle) {
+	part, ok := dst.SubImage(region).(*ebiten.Image)
+	if region.Empty() || !ok {
+		return
+	}
+
+	opts := &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy}
+	opts.GeoM.Translate(float64(region.Min.X-sample.Min.X), float64(region.Min.Y-sample.Min.Y))
+	scratch.DrawImage(part, opts)
+}
+
+// boxCorners returns the squares of box that its rounded corners cut into.
+func boxCorners(box image.Rectangle, radius float64) []image.Rectangle {
+	if radius <= 0 {
+		return nil
+	}
+
+	side := int(math.Ceil(radius)) + 1
+	if 2*side >= min(box.Dx(), box.Dy()) {
+		return []image.Rectangle{box}
+	}
+
+	size := image.Pt(side, side)
+
+	return []image.Rectangle{
+		{Min: box.Min, Max: box.Min.Add(size)},
+		{Min: image.Pt(box.Max.X-side, box.Min.Y), Max: image.Pt(box.Max.X, box.Min.Y+side)},
+		{Min: image.Pt(box.Min.X, box.Max.Y-side), Max: image.Pt(box.Min.X+side, box.Max.Y)},
+		{Min: box.Max.Sub(size), Max: box.Max},
+	}
+}
+
 // filterPassPixels is the number of pixels the passes of filterBackdrop write.
 func filterPassPixels(sample, box image.Point, radius float64, kept bool) int {
 	whole, total := sample.X*sample.Y, 0
-	total += whole // the copy of the backdrop
 
 	if factor := backdropDownscale(radius); factor > 1 {
 		if factor == 4 {
@@ -344,7 +381,7 @@ func filterPassPixels(sample, box image.Point, radius float64, kept bool) int {
 		// Shrink, blur twice, and scale back up.
 		total += 3*((sample.X+factor-1)/factor)*((sample.Y+factor-1)/factor) + whole
 	} else {
-		total += whole
+		total += 2 * whole // the copy of the backdrop, and the horizontal blur
 	}
 
 	if kept {
