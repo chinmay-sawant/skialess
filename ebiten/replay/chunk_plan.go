@@ -50,17 +50,59 @@ type chunkPlan struct {
 func (renderer *Renderer) foldChunks(d *layout.Display, root *groupNode) *chunkPlan {
 	renderer.plans.chunkBuilds.Add(1)
 
-	return buildChunks(d, root)
+	g := renderer.plans.geometry
+	if !g.matches(d) {
+		g = newChunkGeometry(d)
+		renderer.plans.geometry = g
+	}
+	return g.fold(d, root)
 }
 
-// buildChunks flattens the group tree into a paint plan and folds runs of
+// chunkGeometry retains no display or op pointers. A replacement display
+// can share the immutable grid even after eviction of the old paint plan.
+// Both callers hold the plan cache lock during comparison and replacement.
+type chunkGeometry struct {
+	canvas, content image.Rectangle
+	rects           []image.Rectangle
+	boxes           []chunkBox
+	grid            *chunkGrid
+}
+
+func (g *chunkGeometry) matches(d *layout.Display) bool {
+	if g == nil || g.canvas != canvasRect(d) || len(g.rects) != len(d.Boxes) {
+		return false
+	}
+	for i, b := range g.rects {
+		if b != contentBox(d.Boxes[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func newChunkGeometry(d *layout.Display) *chunkGeometry {
+	g := &chunkGeometry{canvas: canvasRect(d), rects: make([]image.Rectangle, len(d.Boxes))}
+	g.content = g.canvas
+	for i := range d.Boxes {
+		g.rects[i] = contentBox(d.Boxes[i])
+		g.content = g.content.Union(g.rects[i])
+	}
+	g.boxes = chunkBoxes(g.content, g.rects)
+	g.grid = newChunkGrid(g.content, g.boxes)
+	return g
+}
+
+func buildChunks(d *layout.Display, root *groupNode) *chunkPlan {
+	return newChunkGeometry(d).fold(d, root)
+}
+
+// fold flattens the group tree into a paint plan and folds runs of
 // ops that share an element box into chunks. A non-normal or masked group
 // stays a unit, so its subtree keeps direct ops and the group painters never
 // meet a chunk. Signatures compute once here; tile buckets index every item
 // once here.
-func buildChunks(d *layout.Display, root *groupNode) *chunkPlan {
-	p := &chunkPlan{content: contentRect(d), boxes: chunkBoxes(d), gen: displayFingerprint(d)}
-	p.grid = newChunkGrid(p.content, p.boxes)
+func (g *chunkGeometry) fold(d *layout.Display, root *groupNode) *chunkPlan {
+	p := &chunkPlan{content: g.content, boxes: g.boxes, grid: g.grid, gen: displayFingerprint(d), items: make([]chunkPaint, 0, len(root.items))}
 	next := 0
 	flattenNode(d, root, p, &next)
 	sealChunkSigs(d, p)
