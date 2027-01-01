@@ -259,7 +259,7 @@ func (renderer *Renderer) scanPanes(dst *ebiten.Image, frame *BackdropFrame) boo
 
 	retained.spread = spread
 
-	return current && !spread && len(retained.current) == len(retained.panes)
+	return current && !spread && len(retained.current) > 0 && len(retained.current) == len(retained.panes)
 }
 
 // clipsExactly reports whether part of a group can be painted alone. A filter
