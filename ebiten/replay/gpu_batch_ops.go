@@ -149,6 +149,11 @@ func (renderer *Renderer) tryBatchOp(dst *ebiten.Image, op *layout.DisplayOp, dx
 		return false
 	}
 
+	if class == classStroke {
+		snapped := masking.SnapStroke(op, pxPerPt)
+		op = &snapped
+	}
+
 	clr := rgba(op)
 	x := float32(op.X*pxPerPt + dx)
 	y := float32(op.Y*pxPerPt + dy)
