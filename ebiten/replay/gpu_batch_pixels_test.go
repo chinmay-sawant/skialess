@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chinmay-sawant/blinkless/layout"
+	"github.com/chinmay-sawant/skialess/masking"
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
@@ -63,6 +64,8 @@ func checkRectBatchParity() error {
 
 		op := tc.op
 		if tc.stroke {
+			// tryBatchOp snaps a border before it queues it.
+			op = masking.SnapStroke(&op, pxPerPt)
 			renderer.strokeDirect(legacy, &op, 0, 0)
 		} else {
 			renderer.fillRect(legacy, &op, 0, 0)

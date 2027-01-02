@@ -32,6 +32,10 @@ func (renderer *Renderer) strokeDirect(dst *ebiten.Image, op *layout.DisplayOp, 
 	if op.StrokeMask&^0x0F != 0 {
 		return
 	}
+	// Snap to whole pixels, as the CPU painter does. Otherwise the straight
+	// edges (hard) and the corner arcs (anti-aliased) land on different rows.
+	snapped := masking.SnapStroke(op, pxPerPt)
+	op = &snapped
 	width := float32(op.Width * pxPerPt)
 	if width < 1 {
 		width = 1

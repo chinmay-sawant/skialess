@@ -332,9 +332,11 @@ func bakeStrokeCornerMask(key cornerMaskKey) []byte {
 	const step = 1.0 / float32(cornerAASteps)
 	const halfStep = step / 2
 
+	// A pixel centred exactly on the arc's end belongs to the arc: the
+	// straight edge that starts there does not paint it.
 	for iy := range ih {
 		pyCenter := float32(iy) + cornerPixelCenter
-		if (key.corner == cornerTL || key.corner == cornerTR) && pyCenter >= cy {
+		if (key.corner == cornerTL || key.corner == cornerTR) && pyCenter > cy {
 			continue
 		}
 		if (key.corner == cornerBL || key.corner == cornerBR) && pyCenter < cy {
@@ -342,7 +344,7 @@ func bakeStrokeCornerMask(key cornerMaskKey) []byte {
 		}
 		for ix := range iw {
 			pxCenter := float32(ix) + cornerPixelCenter
-			if (key.corner == cornerTL || key.corner == cornerBL) && pxCenter >= cx {
+			if (key.corner == cornerTL || key.corner == cornerBL) && pxCenter > cx {
 				continue
 			}
 			if (key.corner == cornerTR || key.corner == cornerBR) && pxCenter < cx {
