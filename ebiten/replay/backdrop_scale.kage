@@ -1,0 +1,16 @@
+//kage:unit pixels
+package main
+
+// Fragment is Ebitengine's linear filter with its four samples held inside the
+// source region. The scratch textures are larger than the region in use, and a
+// sample past the edge would read what an earlier blur left there.
+func Fragment(dstPos vec4, src0Pos vec2, color vec4) vec4 {
+	low := imageSrc0Origin() + 0.5
+	high := imageSrc0Origin() + imageSrc0Size() - 0.5
+	rate := fract(src0Pos + 0.5)
+	p0 := clamp(src0Pos-0.5, low, high)
+	p1 := clamp(src0Pos+0.5, low, high)
+	top := mix(imageSrc0UnsafeAt(p0), imageSrc0UnsafeAt(vec2(p1.x, p0.y)), rate.x)
+	bottom := mix(imageSrc0UnsafeAt(vec2(p0.x, p1.y)), imageSrc0UnsafeAt(p1), rate.x)
+	return mix(top, bottom, rate.y)
+}

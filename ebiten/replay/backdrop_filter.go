@@ -16,6 +16,14 @@ import (
 //go:embed backdrop_blur.kage
 var backdropBlurSource string
 
+//go:embed backdrop_scale.kage
+var backdropScaleSource string
+
+var backdropScaleShader struct {
+	once   sync.Once
+	shader *ebiten.Shader
+}
+
 type backdropFilter = backdrop.Filter
 
 // backdropState holds the lazily compiled backdrop blur shader and pooled
@@ -218,15 +226,25 @@ func (renderer *Renderer) applyBackdropFilter(
 		return
 	}
 
-	shader, err := renderer.backdropFilterShader()
-	if err != nil || shader == nil {
+	filterBox := translatedBackdropBox(node.backdropBox, base)
+	if renderer.drawRetained(dst, node, filterBox) {
 		return
 	}
 
-	filterBox := translatedBackdropBox(node.backdropBox, base)
 	paintBox := filterBox.Intersect(dst.Bounds())
-	if paintBox.Empty() {
-		return
+	if !paintBox.Empty() {
+		renderer.filterBackdrop(dst, node, filterBox, paintBox, nil)
+	}
+}
+
+// filterBackdrop filters what dst shows behind node. The pixels of paintBox go
+// to the top left corner of out, or back to dst when out is nil.
+func (renderer *Renderer) filterBackdrop(
+	dst *ebiten.Image, node *groupNode, filterBox, paintBox image.Rectangle, out *ebiten.Image,
+) bool {
+	shader, err := renderer.backdropFilterShader()
+	if err != nil || shader == nil {
+		return false
 	}
 
 	// CSS blur() is the Gaussian standard deviation. The shader's Radius is
@@ -234,23 +252,29 @@ func (renderer *Renderer) applyBackdropFilter(
 	// unchanged paints about one third of the requested frost.
 	radius := backdropBlurShaderRadius(node.backdrop.BlurPx)
 	refraction := node.backdrop.RefractionPx
-	pad := int(math.Ceil(radius+refraction)) + 1
-	sample := image.Rect(paintBox.Min.X-pad, paintBox.Min.Y-pad, paintBox.Max.X+pad, paintBox.Max.Y+pad).Intersect(dst.Bounds())
+	sample := backdropSample(node, paintBox, dst.Bounds())
 	if sample.Empty() {
-		return
+		return false
 	}
 
 	backdrop, horizontal, filtered, ok := renderer.backdrop.acquireScratch(sample.Dx(), sample.Dy())
 	if !ok {
-		return
+		return false
 	}
 
-	copyBackdrop := &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy}
-	copyBackdrop.GeoM.Translate(
-		float64(dst.Bounds().Min.X-sample.Min.X),
-		float64(dst.Bounds().Min.Y-sample.Min.Y),
-	)
-	backdrop.DrawImage(dst, copyBackdrop)
+	renderer.retained.stats.Filters++
+	renderer.retained.stats.FilterPx += filterPassPixels(sample.Size(), paintBox.Size(), radius, out != nil)
+
+	// A reduced blur reads dst itself. The final pass then needs the copy only
+	// where it leaves the corners of the box alone.
+	factor := backdropDownscale(radius)
+	if factor == 1 {
+		copyRegion(backdrop, dst, sample, sample)
+	} else {
+		for _, corner := range boxCorners(filterBox, node.backdropRadius) {
+			copyRegion(backdrop, dst, corner.Intersect(sample), sample)
+		}
+	}
 
 	boxX, boxY := float32(filterBox.Min.X-sample.Min.X), float32(filterBox.Min.Y-sample.Min.Y)
 	boxW, boxH := float32(filterBox.Dx()), float32(filterBox.Dy())
@@ -262,9 +286,10 @@ func (renderer *Renderer) applyBackdropFilter(
 	// A large blur runs on a shrunken copy. The final pass then adds the
 	// saturation, refraction and rounded box at full size, without blurring.
 	blurred, finalRadius := backdrop, float32(radius)
-	if factor := backdropDownscale(radius); factor > 1 {
-		if !renderer.blurReduced(horizontal, backdrop, shader, radius, factor) {
-			return
+	if factor > 1 {
+		behind, ok := dst.SubImage(sample).(*ebiten.Image)
+		if !ok || !renderer.blurReduced(horizontal, behind, shader, radius, factor) {
+			return false
 		}
 		blurred, finalRadius = horizontal, 0
 	} else {
@@ -283,6 +308,14 @@ func (renderer *Renderer) applyBackdropFilter(
 	verticalOptions.Blend = ebiten.BlendCopy
 	verticalOptions.Uniforms = renderer.backdrop.blurUniforms(&renderer.backdrop.verticalUniforms,
 		finalRadius, 1, float32(node.backdrop.Saturation), float32(refraction), boxX, boxY, boxW, boxH, cornerRadius)
+
+	if out != nil {
+		verticalOptions.GeoM.Translate(float64(sample.Min.X-paintBox.Min.X), float64(sample.Min.Y-paintBox.Min.Y))
+		out.DrawRectShader(sample.Dx(), sample.Dy(), shader, verticalOptions)
+
+		return true
+	}
+
 	filtered.DrawRectShader(sample.Dx(), sample.Dy(), shader, verticalOptions)
 
 	filterRegion := image.Rect(
@@ -293,12 +326,69 @@ func (renderer *Renderer) applyBackdropFilter(
 	)
 	filteredSurface, ok := filtered.SubImage(filterRegion).(*ebiten.Image)
 	if !ok {
-		return
+		return false
 	}
 	drawFiltered := &ebiten.DrawImageOptions{}
 	drawFiltered.GeoM.Translate(float64(paintBox.Min.X), float64(paintBox.Min.Y))
 	drawFiltered.Blend = ebiten.BlendCopy
 	dst.DrawImage(filteredSurface, drawFiltered)
+
+	return true
+}
+
+// copyRegion copies region of dst into the scratch image that holds sample.
+func copyRegion(scratch, dst *ebiten.Image, region, sample image.Rectangle) {
+	part, ok := dst.SubImage(region).(*ebiten.Image)
+	if region.Empty() || !ok {
+		return
+	}
+
+	opts := &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy}
+	opts.GeoM.Translate(float64(region.Min.X-sample.Min.X), float64(region.Min.Y-sample.Min.Y))
+	scratch.DrawImage(part, opts)
+}
+
+// boxCorners returns the squares of box that its rounded corners cut into.
+func boxCorners(box image.Rectangle, radius float64) []image.Rectangle {
+	if radius <= 0 {
+		return nil
+	}
+
+	side := int(math.Ceil(radius)) + 1
+	if 2*side >= min(box.Dx(), box.Dy()) {
+		return []image.Rectangle{box}
+	}
+
+	size := image.Pt(side, side)
+
+	return []image.Rectangle{
+		{Min: box.Min, Max: box.Min.Add(size)},
+		{Min: image.Pt(box.Max.X-side, box.Min.Y), Max: image.Pt(box.Max.X, box.Min.Y+side)},
+		{Min: image.Pt(box.Min.X, box.Max.Y-side), Max: image.Pt(box.Min.X+side, box.Max.Y)},
+		{Min: box.Max.Sub(size), Max: box.Max},
+	}
+}
+
+// filterPassPixels is the number of pixels the passes of filterBackdrop write.
+func filterPassPixels(sample, box image.Point, radius float64, kept bool) int {
+	whole, total := sample.X*sample.Y, 0
+
+	if factor := backdropDownscale(radius); factor > 1 {
+		if factor == 4 {
+			total += ((sample.X + 1) / 2) * ((sample.Y + 1) / 2)
+		}
+
+		// Shrink, blur twice, and scale back up.
+		total += 3*((sample.X+factor-1)/factor)*((sample.Y+factor-1)/factor) + whole
+	} else {
+		total += 2 * whole // the copy of the backdrop, and the horizontal blur
+	}
+
+	if kept {
+		return total + box.X*box.Y
+	}
+
+	return total + whole + box.X*box.Y
 }
 
 // HasBackdropFilter reports whether the display has any backdrop-filter
@@ -508,12 +598,35 @@ func (renderer *Renderer) blurReduced(
 	return true
 }
 
-// drawScaled stretches src over the whole of dst with linear sampling.
+// drawScaled stretches src over the whole of dst with linear sampling that
+// repeats the edge of src.
 func drawScaled(dst, src *ebiten.Image) {
-	op := &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy, Filter: ebiten.FilterLinear}
-	op.GeoM.Scale(
-		float64(dst.Bounds().Dx())/float64(src.Bounds().Dx()),
-		float64(dst.Bounds().Dy())/float64(src.Bounds().Dy()),
-	)
-	dst.DrawImage(src, op)
+	backdropScaleShader.once.Do(func() {
+		if shader, err := ebiten.NewShader([]byte(backdropScaleSource)); err == nil {
+			backdropScaleShader.shader = shader
+		}
+	})
+
+	to, from := dst.Bounds(), src.Bounds()
+
+	if backdropScaleShader.shader == nil {
+		op := &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy, Filter: ebiten.FilterLinear}
+		op.GeoM.Scale(float64(to.Dx())/float64(from.Dx()), float64(to.Dy())/float64(from.Dy()))
+		dst.DrawImage(src, op)
+
+		return
+	}
+
+	corner := func(x, y float32) ebiten.Vertex {
+		return ebiten.Vertex{
+			DstX: float32(to.Min.X) + x*float32(to.Dx()), DstY: float32(to.Min.Y) + y*float32(to.Dy()),
+			SrcX: float32(from.Min.X) + x*float32(from.Dx()), SrcY: float32(from.Min.Y) + y*float32(from.Dy()),
+			ColorR: 1, ColorG: 1, ColorB: 1, ColorA: 1,
+		}
+	}
+	options := &ebiten.DrawTrianglesShaderOptions{Blend: ebiten.BlendCopy}
+	options.Images[0] = src
+	dst.DrawTrianglesShader(
+		[]ebiten.Vertex{corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)},
+		[]uint16{0, 1, 2, 1, 2, 3}, backdropScaleShader.shader, options)
 }

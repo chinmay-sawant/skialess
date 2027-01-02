@@ -25,6 +25,7 @@ type Renderer struct {
 	plans    planCache
 	layers   layerStore
 	backdrop backdropState
+	retained backdropRetainer
 	batch    rectBatch
 	zoom     *zoomView
 	// tileSeen, tileSeenGen, and tileCands are reusable scratch buffers for
@@ -115,6 +116,7 @@ func (renderer *Renderer) releasePixelCaches() {
 	renderer.images.releaseIdle()
 	renderer.chunks.releaseIdle()
 	renderer.plans.releaseIdle()
+	renderer.ReleaseBackdrops()
 	renderer.zoom = nil
 	renderer.tileSeen = nil
 	renderer.tileSeenGen = 0
