@@ -2,6 +2,7 @@ package replay
 
 import (
 	"image"
+	"os"
 	"testing"
 
 	"github.com/chinmay-sawant/blinkless/layout"
@@ -11,6 +12,10 @@ import (
 // A 1px rounded border on a whole-pixel box must land on one solid row, so
 // its straight edges meet the corner arcs without spurs.
 func TestGPURoundedStrokeSnapsToPixels(t *testing.T) {
+	if os.Getenv("OWNFRAME_REPLAY_GPU_TEST") != "1" {
+		t.Skip("requires an isolated graphics session")
+	}
+
 	check := func() {
 		img := newParityImage(60, 40)
 		defer img.Deallocate()

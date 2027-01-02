@@ -200,6 +200,10 @@ func (renderer *Renderer) cachedStroke(dst *ebiten.Image, op *layout.DisplayOp, 
 		return false
 	}
 
+	// Snapped like strokeDirect, so cached and direct borders match.
+	snapped := masking.SnapStroke(op, pxPerPt)
+	op = &snapped
+
 	x := float32(op.X*pxPerPt + dx)
 	y := float32(op.Y*pxPerPt + dy)
 	w := float32(op.W * pxPerPt)

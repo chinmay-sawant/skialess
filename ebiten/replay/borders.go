@@ -14,11 +14,6 @@ import (
 // whole border; a non-zero mask strokes only the selected sides. Corners may
 // be elliptical. A repeated shape comes from the raster cache.
 func (renderer *Renderer) drawStrokeRect(dst *ebiten.Image, op *layout.DisplayOp, dx, dy float64) {
-	// Snap to whole pixels, as the CPU painter does. Otherwise the straight
-	// edges (hard) and the corner arcs (anti-aliased) land on different rows.
-	snapped := masking.SnapStroke(op, pxPerPt)
-	op = &snapped
-
 	if renderer.cachedStroke(dst, op, dx, dy) {
 		return
 	}
@@ -37,6 +32,10 @@ func (renderer *Renderer) strokeDirect(dst *ebiten.Image, op *layout.DisplayOp, 
 	if op.StrokeMask&^0x0F != 0 {
 		return
 	}
+	// Snap to whole pixels, as the CPU painter does. Otherwise the straight
+	// edges (hard) and the corner arcs (anti-aliased) land on different rows.
+	snapped := masking.SnapStroke(op, pxPerPt)
+	op = &snapped
 	width := float32(op.Width * pxPerPt)
 	if width < 1 {
 		width = 1
